@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tape Undone</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Subtle CCTV / Tape HUD -->
+      <div id="hud-overlay" aria-hidden="true">
+        <div id="cctv-top-left" class="tape-badge">
+          <span class="rec-dot"></span>
+          <span id="cam-label">CAM-04 // THEATRE ALLEY</span>
+        </div>
+        <div id="cctv-top-right" class="tape-badge">
+          <span id="tape-transport">❚❚ PAUSED</span>
+          <span id="tape-timestamp">23:14:13.00</span>
+        </div>
+      </div>
+
+      <!-- Rewind Corner Indicator (faded in over 0.2s) -->
+      <div id="rewind-banner" aria-hidden="true">
+        <span class="rew-glyph">◄◄ REW</span>
+        <span id="rewind-timestamp">23:14:13.00</span>
+      </div>
+
+      <!-- Single Contextual Interaction Prompt (screen-projected near nearest object) -->
+      <button id="interaction-prompt" type="button" class="hidden">
+        <span class="prompt-key">E</span>
+        <span id="interaction-label">Open door</span>
+      </button>
+
+      <!-- Faulty Bulb Inspection View ("Take a look" at Street Lamp) -->
+      <div id="bulb-inspect-modal" class="hidden" role="dialog" aria-label="Street Lamp Bulb Inspection">
+        <div class="inspect-card">
+          <div class="inspect-header">
+            <span>STREET LAMP #04 // BULB SOCKET</span>
+            <button id="inspect-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <div class="inspect-diagram">
+            <svg viewBox="0 0 280 150" width="280" height="150" aria-hidden="true">
+              <rect width="280" height="150" fill="#0b0e13" />
+              <!-- Lamp hood -->
+              <polygon points="85,18 195,18 220,44 60,44" fill="#1e242d" stroke="#485360" stroke-width="2" />
+              <!-- Brass socket -->
+              <rect x="122" y="44" width="36" height="22" rx="2" fill="#7c6334" />
+              <!-- Glass bulb -->
+              <path d="M 124 66 C 102 74, 102 122, 140 128 C 178 122, 178 74, 156 66 Z" fill="#191e26" stroke="#8092a6" stroke-width="2" />
+              <!-- Charred / broken filament -->
+              <path d="M 131 68 L 134 94 L 139 87" stroke="#f2a649" stroke-width="2" fill="none" />
+              <path d="M 149 68 L 146 96 L 142 93" stroke="#7c5630" stroke-width="2" fill="none" />
+              <circle cx="140" cy="91" r="10" fill="rgba(255, 165, 70, 0.16)" />
+              <line x1="116" y1="84" x2="124" y2="92" stroke="#5b6673" stroke-width="1.5" />
+              <line x1="158" y1="100" x2="165" y2="108" stroke="#5b6673" stroke-width="1.5" />
+            </svg>
+          </div>
+          <p class="inspect-caption">
+            A <strong>faulty bulb</strong> with a fractured filament. It flickers and burns out on its own.
+            Swap in a working bulb from the archway lantern on the left.
+          </p>
+        </div>
+      </div>
+
+      <!-- Tape Corrupted Failure Overlay (punching murderer) -->
+      <div id="corrupt-overlay" class="hidden" aria-live="assertive">
+        <div id="corrupt-flash-frame" class="hidden">
+          <!-- High-contrast single flashed clue frame of the flickering faulty bulb -->
+          <svg viewBox="0 0 320 180" class="flash-svg" aria-hidden="true">
+            <rect width="320" height="180" fill="#05070a" />
+            <polygon points="105,22 215,22 242,50 78,50" fill="#1b222c" stroke="#99b4cc" stroke-width="2.5" />
+            <rect x="142" y="50" width="36" height="22" fill="#8c6d36" />
+            <path d="M 143 72 C 118 82, 118 134, 160 140 C 202 134, 202 82, 177 72 Z" fill="#151b24" stroke="#d5ecff" stroke-width="3" />
+            <path d="M 150 74 L 154 104 L 160 95 L 166 105 L 170 74" stroke="#ffe29a" stroke-width="3" fill="none" />
+            <circle cx="160" cy="100" r="24" fill="rgba(255, 224, 140, 0.35)" />
+          </svg>
+        </div>
+        <div id="corrupt-message" class="hidden">
+          <div class="corrupt-tag">TAPE CORRUPTED // RECOVERING</div>
+          <p>You can't force the past. Change what led to it.</p>
+        </div>
+      </div>
+
+      <!-- Lamp Still Blows (subtle non-blocking replay cue) -->
+      <div id="replay-cue" class="hidden">
+        <span>TAPE END // LAMP WENT OUT — MOVE LEFT TO REWIND</span>
+      </div>
+
+      <!-- Ending Card -->
+      <div id="ending-overlay" class="hidden">
+        <div class="ending-card">
+          <div class="ending-tag">CAM-04 // TIMELINE RESTORED</div>
+          <h1>Tape Undone</h1>
+          <p>You replaced the faulty bulb. The street lamp stayed lit, and the killer found no darkness to hide in.</p>
+          <button id="replay-btn" type="button">Watch / Play Again</button>
+        </div>
+      </div>
+
+      <!-- Minimal audio unlock chip (vanishes on first key/click) -->
+      <button id="audio-unlock-chip" type="button">
+        🔊 Click or press any key to enable audio
+      </button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

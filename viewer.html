@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Detective and burglar animation viewer</title>
+<style>html,body{margin:0;background:#050d10;color:#9fc0bd;font:15px Georgia,serif}body{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px}
+canvas{background:radial-gradient(120% 90% at 30% 20%,#12353b,#050d10);image-rendering:pixelated;max-width:100%;border-radius:6px}
+.r{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:960px}button{background:#12262b;color:#bfe3df;border:1px solid #2c5a5a;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}button.on{background:#2c5a5a}</style></head><body>
+<div class="r" id="who"></div><div class="r" id="anims"></div><div class="r" id="scenes"></div><canvas id="c" width="960" height="340"></canvas>
+<script>
+var META=@JSON@,ims={detective:new Image(),thief:new Image()};ims.detective.src='data:image/png;base64,@DT@';ims.thief.src='data:image/png;base64,@TS@';
+var cv=document.getElementById('c'),x=cv.getContext('2d'),S=4,GY=300,who='detective',an='idle',scene=-1,t0=performance.now();
+function btn(par,txt,f){var b=document.createElement('button');b.textContent=txt;b.onclick=function(){f();[].forEach.call(par.children,function(c){c.classList.remove('on')});b.classList.add('on');t0=performance.now()};par.appendChild(b);return b}
+function buildAnims(){var p=document.getElementById('anims');p.innerHTML='';Object.keys(META[who].animations).forEach(function(n,i){var b=btn(p,n.replace(/_/g,' '),function(){an=n;scene=-1});if(n==an)b.classList.add('on')})}
+['detective','thief'].forEach(function(w,i){var b=btn(document.getElementById('who'),w=='thief'?'burglar':w,function(){who=w;an='idle';scene=-1;buildAnims()});if(!i)b.classList.add('on')});buildAnims();
+['Fight: detective punches burglar','Fix a lamp post','Pick up a lamp'].forEach(function(n,i){btn(document.getElementById('scenes'),n,function(){scene=i})});
+function cl(u){return Math.max(0,Math.min(1,u))}function lerp(a,b,u){return a+(b-a)*cl(u)}
+function spr(w,row,fr,px,f){x.save();x.translate(Math.round(px),GY);x.scale(f,1);x.drawImage(ims[w],fr*64,row*64,64,64,-32*S,-61*S,64*S,64*S);x.restore()}
+function A(w,n,T){var a=META[w].animations[n];return {row:a.row,fr:Math.floor(T*a.fps)%a.frames,n:a.frames,fps:a.fps}}
+function pl(w,n,px,f,T){var a=A(w,n,T);spr(w,a.row,a.fr,px,f)}
+function once(w,n,px,f,T,t0){var a=META[w].animations[n],k=Math.min(a.frames-1,Math.floor(Math.max(0,T-t0)*a.fps));spr(w,a.row,k,px,f)}
+function post(px,lit){x.fillStyle='#2b2f33';x.fillRect(px-3,GY-62*3+10,6,200);x.fillStyle='#3a3f44';x.fillRect(px-10,GY-64*3+6,20,24);x.fillStyle=lit?'#ffcf7a':'#4a4338';x.fillRect(px-7,GY-64*3+10,14,16);if(lit){var g=x.createRadialGradient(px,GY-170,6,px,GY-170,150);g.addColorStop(0,'rgba(255,190,90,.45)');g.addColorStop(1,'rgba(255,190,90,0)');x.fillStyle=g;x.fillRect(px-160,GY-330,320,330)}}
+function lamp(px,py){x.fillStyle='#2e261e';x.fillRect(px-9,py-30,18,30);x.fillStyle='#e8a64a';x.fillRect(px-6,py-26,12,22)}
+function frame(){var T=(performance.now()-t0)/1000;x.imageSmoothingEnabled=false;x.clearRect(0,0,960,340);
+ x.fillStyle='#1b2a2e';x.fillRect(0,GY+4,960,3);
+ if(scene<0){pl(who,an,480,1,T)}
+ else if(scene==0){var L=T%9,dx=lerp(160,400,L/2.2),dk=L<2.2?'walk':null;
+  if(L<2.2)pl('detective','walk',dx,1,L);else if(L<2.9)once('detective','punch',400,1,L,2.2);else pl('detective','idle',400,1,L);
+  var hit=2.45;if(L<hit)pl('thief','idle',520,-1,L);else once('thief','knocked_out',520+lerp(0,30,(L-hit)/.6),-1,L,hit)}
+ else if(scene==1){var L=T%11,px=lerp(180,500,L/3);post(620,L>7);
+  if(L<3)pl('detective','walk',px,1,L);else if(L<7)pl('detective','fix_lamp_post',500,1,L);else pl('detective','idle',500,1,L)}
+ else{var L=T%11,px=lerp(180,470,L/2.5),pk=[0,.5,1.2,1.8,2.4],lampOn=L<4.4;
+  if(lampOn)lamp(540,GY);
+  if(L<2.5)pl('detective','walk',px,1,L);
+  else if(L<5.2){var s=L-2.5,k=s<pk[1]?0:s<pk[2]?1:s<pk[3]?2:s<pk[4]?3:4;spr('detective',META.detective.animations.pickup_lamp.row,k,470,1);if(k<3)lamp(540,GY)}
+  else{var q=lerp(470,860,(L-5.2)/5);pl('detective','carry_lamp',q,1,L)}}
+ requestAnimationFrame(frame)}
+ims.thief.onload=ims.detective.onload=function(){};frame();
+</script></body></html>

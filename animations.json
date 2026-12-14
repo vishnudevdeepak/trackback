@@ -1,0 +1,111 @@
+{
+ "detective": {
+  "cell": [
+   64,
+   64
+  ],
+  "anchor": [
+   32,
+   61
+  ],
+  "animations": {
+   "idle": {
+    "row": 0,
+    "frames": 4,
+    "fps": 4
+   },
+   "walk": {
+    "row": 1,
+    "frames": 8,
+    "fps": 10
+   },
+   "run": {
+    "row": 2,
+    "frames": 6,
+    "fps": 12
+   },
+   "punch": {
+    "row": 3,
+    "frames": 5,
+    "fps": 10
+   },
+   "pickup_lamp": {
+    "row": 4,
+    "frames": 5,
+    "fps": 3
+   },
+   "carry_lamp": {
+    "row": 5,
+    "frames": 8,
+    "fps": 9
+   },
+   "fix_lamp_post": {
+    "row": 6,
+    "frames": 6,
+    "fps": 6
+   },
+   "crouch_inspect": {
+    "row": 7,
+    "frames": 2,
+    "fps": 3
+   },
+   "hit": {
+    "row": 8,
+    "frames": 3,
+    "fps": 8
+   }
+  }
+ },
+ "thief": {
+  "cell": [
+   64,
+   64
+  ],
+  "anchor": [
+   32,
+   61
+  ],
+  "animations": {
+   "idle": {
+    "row": 0,
+    "frames": 4,
+    "fps": 4
+   },
+   "walk": {
+    "row": 1,
+    "frames": 8,
+    "fps": 10
+   },
+   "sneak": {
+    "row": 2,
+    "frames": 8,
+    "fps": 6
+   },
+   "run": {
+    "row": 3,
+    "frames": 6,
+    "fps": 12
+   },
+   "aim": {
+    "row": 4,
+    "frames": 1,
+    "fps": 1
+   },
+   "fire": {
+    "row": 5,
+    "frames": 3,
+    "fps": 12
+   },
+   "knocked_out": {
+    "row": 6,
+    "frames": 3,
+    "fps": 5
+   },
+   "crouch": {
+    "row": 7,
+    "frames": 2,
+    "fps": 3
+   }
+  }
+ }
+}
