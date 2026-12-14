@@ -1,13 +1,13 @@
 export const WORLD_MIN_X = 0;
-export const WORLD_MAX_X = 31;
+export const WORLD_MAX_X = 28;
 export const T_MIN = 0;
 export const T_MAX = 14;
 
-export const LAMP_X = 2.0;
-export const ALCOVE_X = 9.6;
-export const ENTRY_X = 10.8;
-export const ARCH_LAMP_X = 18.02;
-export const DOOR_X = 27.25;
+export const ARCH_LAMP_X = 1.6;
+export const DOOR_X = 10.15;
+export const LAMP_X = 16.5;
+export const ALCOVE_X = 24.8;
+export const ENTRY_X = 26.0;
 
 export const T_COUPLE_EXIT_START = 5.2;
 export const T_DOOR_SLAM = 6.0;
@@ -161,8 +161,8 @@ export function evaluateTimeline(
     }
   }
 
-  // 3. Couple (theatre patrons exit right-side theatre door and walk left along the street)
-  let coupleX = DOOR_X - 0.2;
+  // 3. Couple (theatre patrons)
+  let coupleX = DOOR_X + 0.2;
   let coupleZ = -1.9;
   let coupleWalk = 0;
   let coupleRecoiling = 0;
@@ -170,36 +170,34 @@ export function evaluateTimeline(
 
   if (time >= 5.15 && time < 6.2) {
     const u = smoothstep(5.15, 6.2, time);
-    coupleX = lerp(DOOR_X - 0.2, 24.8, u);
+    coupleX = lerp(DOOR_X + 0.2, 11.4, u);
     coupleZ = lerp(-1.85, 0.15, u);
     coupleWalk = time * 5.2;
   } else if (time >= 6.2) {
     if (bulbReplaced) {
       const u = clamp((time - 6.2) / 7.8, 0, 1);
-      coupleX = lerp(24.8, 1.2, u);
+      coupleX = lerp(11.4, 25.4, u);
       coupleZ = 0.15;
       coupleWalk = time * 5.2;
     } else {
       if (time < 11.2) {
-        // Walk past the alley entrance (x = 9.6) before T_MURDERER_EMERGE (9.3)
-        const rawU = clamp((time - 6.2) / 5.0, 0, 1);
-        const u = Math.pow(rawU, 0.65);
-        coupleX = lerp(24.8, 5.8, u);
+        const u = smoothstep(6.2, 11.2, time);
+        coupleX = lerp(11.4, 19.6, u);
         coupleZ = 0.15;
         coupleWalk = time * 5.2;
       } else {
-        coupleX = 5.8;
+        coupleX = 19.6;
         coupleZ = 0.15;
         coupleWalk = 11.2 * 5.2;
         if (time >= T_SHOT) {
           coupleRecoiling = smoothstep(T_SHOT, T_SHOT + 0.55, time);
-          coupleX = 5.8 + coupleRecoiling * 0.55;
+          coupleX = 19.6 - coupleRecoiling * 0.55;
         }
       }
     }
   }
 
-  // 4. Murderer (emerges from Backdrop 1's stone-bridge alley)
+  // 4. Murderer
   let murdererX = ALCOVE_X;
   let murdererZ = -2.2;
   let murdererWalk = 0;
@@ -214,30 +212,30 @@ export function evaluateTimeline(
     if (bulbReplaced) {
       if (time < 10.8) {
         const u = smoothstep(T_MURDERER_EMERGE, 10.8, time);
-        murdererX = lerp(ALCOVE_X, 8.8, u);
+        murdererX = lerp(ALCOVE_X, 23.4, u);
         murdererZ = lerp(-2.1, -0.75, u);
         murdererWalk = time * 4.5;
       } else {
         retreating = true;
         murdererFacing = 1;
         const u = smoothstep(10.8, 13.4, time);
-        murdererX = lerp(8.8, 11.2, u);
+        murdererX = lerp(23.4, 26.2, u);
         murdererZ = lerp(-0.75, -2.9, u);
         murdererWalk = time * 4.5;
       }
     } else {
       if (time < 11.3) {
         const u = smoothstep(T_MURDERER_EMERGE, 11.3, time);
-        murdererX = lerp(ALCOVE_X, 8.6, u);
+        murdererX = lerp(ALCOVE_X, 22.6, u);
         murdererZ = lerp(-2.1, 0.18, u);
         murdererWalk = time * 4.5;
       } else if (time < T_SHOT + 0.4) {
-        murdererX = 8.6;
+        murdererX = 22.6;
         murdererZ = 0.18;
         aimAmount = smoothstep(10.9, 11.6, time);
       } else {
         const u = smoothstep(T_SHOT + 0.4, 13.8, time);
-        murdererX = lerp(8.6, 9.4, u);
+        murdererX = lerp(22.6, 23.4, u);
         murdererZ = lerp(0.18, -0.25, u);
         aimAmount = 1 - smoothstep(T_SHOT + 0.4, T_SHOT + 1.1, time) * 0.7;
         murdererWalk = u > 0 && u < 1 ? time * 4.0 : 0;
@@ -252,12 +250,12 @@ export function evaluateTimeline(
   // 5. Scattering Pearls
   const pearls: PearlState[] = PEARL_OFFSETS.map((p, idx) => {
     if (bulbReplaced || time < T_SHOT) {
-      return { x: coupleX - 0.1, y: 1.25, z: coupleZ + 0.1, visible: false };
+      return { x: coupleX + 0.1, y: 1.25, z: coupleZ + 0.1, visible: false };
     }
     const elapsed = time - T_SHOT;
     const duration = 0.75 + (idx % 4) * 0.1;
     const u = clamp(elapsed / duration, 0, 1);
-    const px = lerp(coupleX - 0.15, coupleX - 0.15 - p.dx, u);
+    const px = lerp(coupleX + 0.15, coupleX + 0.15 + p.dx, u);
     const pz = lerp(coupleZ + 0.1, coupleZ + 0.1 + p.dz, u);
     const arc = Math.sin(u * Math.PI) * p.arcHeight * (1 - u * 0.35);
     const baseY = lerp(1.25, 0.045, u * u);
@@ -281,7 +279,7 @@ export function evaluateTimeline(
       x: coupleX,
       z: coupleZ,
       walkCycle: coupleWalk,
-      facing: -1,
+      facing: 1,
       recoiling: coupleRecoiling,
       visible: coupleVisible,
     },

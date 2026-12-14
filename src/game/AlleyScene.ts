@@ -502,12 +502,12 @@ export class AlleyScene {
     // Load the two gothic alleyway backdrop photos
     const loader = new THREE.TextureLoader();
 
-    const leftTex = loader.load('/assets/backdrop-right.jpg');
+    const leftTex = loader.load('/assets/backdrop-left.jpg');
     leftTex.colorSpace = THREE.SRGBColorSpace;
     leftTex.wrapS = THREE.ClampToEdgeWrapping;
     leftTex.wrapT = THREE.ClampToEdgeWrapping;
 
-    const rightTex = loader.load('/assets/backdrop-left.jpg');
+    const rightTex = loader.load('/assets/backdrop-right.jpg');
     rightTex.colorSpace = THREE.SRGBColorSpace;
     rightTex.wrapS = THREE.ClampToEdgeWrapping;
     rightTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -559,25 +559,25 @@ export class AlleyScene {
           varying vec3 vWorldPosCustom;
 
           vec3 sampleBackdropWall(vec3 wp) {
-            // Backdrop 1 (Crown Theatre & stone-bridge alley): x [-0.9, 16.8] -> u [0.095, 0.970], y [0, 5.85] -> v [0.322, 0.935]
-            float u1 = 0.095 + ((wp.x + 0.9) / 17.7) * 0.875;
-            float v1 = 0.322 + (wp.y / 5.85) * 0.613;
-            vec3 col1 = texture2D(uLeftTex, vec2(clamp(u1, 0.095, 0.970), clamp(v1, 0.322, 0.935))).rgb;
+            // Left photo: x [-0.9, 14.9] -> u [0.015, 0.985], y [0, 5.45] -> v [0.165, 0.955]
+            float uL = 0.015 + ((wp.x + 0.9) / 15.8) * 0.970;
+            float vL = 0.165 + (wp.y / 5.45) * 0.790;
+            vec3 colL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), clamp(vL, 0.165, 0.955))).rgb;
 
-            // Backdrop 2 (Archway & Curtain Call theatre door): x [16.2, 32.0] -> u [0.015, 0.985], y [0, 5.45] -> v [0.165, 0.955]
-            float u2 = 0.015 + ((wp.x - 16.2) / 15.8) * 0.970;
-            float v2 = 0.165 + (wp.y / 5.45) * 0.790;
-            vec3 col2 = texture2D(uRightTex, vec2(clamp(u2, 0.015, 0.985), clamp(v2, 0.165, 0.955))).rgb;
+            // Right photo: x [14.3, 32.0] -> u [0.095, 0.970], y [0, 5.85] -> v [0.322, 0.935]
+            float uR = 0.095 + ((wp.x - 14.3) / 17.7) * 0.875;
+            float vR = 0.322 + (wp.y / 5.85) * 0.613;
+            vec3 colR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), clamp(vR, 0.322, 0.935))).rgb;
 
-            float sideBlend = smoothstep(16.15, 16.85, wp.x);
-            vec3 wall = mix(col1, col2, sideBlend);
+            float sideBlend = smoothstep(14.25, 14.95, wp.x);
+            vec3 wall = mix(colL, colR, sideBlend);
 
-            // Soft darkened architectural pilaster seam around x = 16.5
-            float seamShadow = 1.0 - 0.32 * exp(-pow((wp.x - 16.5) / 0.28, 2.0));
+            // Soft darkened architectural pilaster seam around x = 14.6
+            float seamShadow = 1.0 - 0.32 * exp(-pow((wp.x - 14.6) / 0.28, 2.0));
             wall *= seamShadow;
 
             // Fade smoothly into dark stormy sky/wings outside photo bounds
-            float topBound = mix(5.85, 5.45, sideBlend);
+            float topBound = mix(5.45, 5.85, sideBlend);
             float topFade = smoothstep(topBound - 0.8, topBound + 1.8, wp.y);
             float leftFade = smoothstep(-0.2, -3.2, wp.x);
             float rightFade = smoothstep(31.2, 34.8, wp.x);
@@ -655,24 +655,24 @@ export class AlleyScene {
             float denom = max(0.35, 9.2 - wp.z);
             float yProj = -1.95 * (zDist / denom);
 
-            float u1 = 0.095 + ((wp.x + 0.9) / 17.7) * 0.875;
-            float v1 = 0.322 + (yProj / 5.85) * 0.613;
-            vec3 proj1 = texture2D(uLeftTex, vec2(clamp(u1, 0.095, 0.970), clamp(v1, 0.125, 0.322))).rgb;
-            vec3 edge1 = texture2D(uLeftTex, vec2(clamp(u1, 0.095, 0.970), 0.168)).rgb;
+            float uL = 0.015 + ((wp.x + 0.9) / 15.8) * 0.970;
+            float vL = 0.165 + (yProj / 5.45) * 0.790;
+            vec3 projL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), clamp(vL, 0.102, 0.165))).rgb;
+            vec3 edgeL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), 0.132)).rgb;
 
-            float u2 = 0.015 + ((wp.x - 16.2) / 15.8) * 0.970;
-            float v2 = 0.165 + (yProj / 5.45) * 0.790;
-            vec3 proj2 = texture2D(uRightTex, vec2(clamp(u2, 0.015, 0.985), clamp(v2, 0.102, 0.165))).rgb;
-            vec3 edge2 = texture2D(uRightTex, vec2(clamp(u2, 0.015, 0.985), 0.132)).rgb;
+            float uR = 0.095 + ((wp.x - 14.3) / 17.7) * 0.875;
+            float vR = 0.322 + (yProj / 5.85) * 0.613;
+            vec3 projR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), clamp(vR, 0.125, 0.322))).rgb;
+            vec3 edgeR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), 0.168)).rgb;
 
-            float sideBlend = smoothstep(16.15, 16.85, wp.x);
-            vec3 projCol = mix(proj1, proj2, sideBlend);
-            vec3 edgeCol = mix(edge1, edge2, sideBlend);
+            float sideBlend = smoothstep(14.25, 14.95, wp.x);
+            vec3 projCol = mix(projL, projR, sideBlend);
+            vec3 edgeCol = mix(edgeL, edgeR, sideBlend);
 
             // Fade from projected painting into wet cobblestones where painted street ends
-            float w1 = smoothstep(0.125, 0.195, v1);
-            float w2 = smoothstep(0.102, 0.155, v2);
-            float wV = mix(w1, w2, sideBlend);
+            float wL = smoothstep(0.102, 0.155, vL);
+            float wR = smoothstep(0.125, 0.195, vR);
+            float wV = mix(wL, wR, sideBlend);
             float wX = smoothstep(-3.0, -0.4, wp.x) * (1.0 - smoothstep(31.2, 34.2, wp.x));
             float projWeight = clamp(wV * wX, 0.0, 1.0);
 
@@ -724,9 +724,9 @@ export class AlleyScene {
       depthWrite: false,
     });
     for (const [px, pz, rx, rz] of [
-      [1.0, 0.28, 2.3, 0.9],
-      [5.0, -0.25, 2.0, 0.8],
-      [26.9, 0.35, 1.5, 0.6],
+      [16.2, 0.28, 2.3, 0.9],
+      [20.2, -0.25, 2.0, 0.8],
+      [9.8, 0.35, 1.5, 0.6],
     ]) {
       const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 24), this.puddleMat);
       puddle.rotation.x = -Math.PI / 2;
@@ -974,7 +974,7 @@ export class AlleyScene {
       canCarryBulb: true,
       shadowTex: contactShadowTex,
     });
-    this.detective.root.position.set(10.8, 0, 0.45);
+    this.detective.root.position.set(26.0, 0, 0.45);
     this.scene.add(this.detective.root);
 
     this.coupleMan = makeCharacter({
@@ -1067,7 +1067,7 @@ export class AlleyScene {
   private initRain(): void {
     for (let i = 0; i < this.rainCount; i++) {
       const idx3 = i * 3;
-      this.rainOffsets[idx3] = -2 + seededRandom(i * 7 + 1) * 37;
+      this.rainOffsets[idx3] = -2 + seededRandom(i * 7 + 1) * 34;
       this.rainOffsets[idx3 + 1] = seededRandom(i * 7 + 2) * 9.5;
       this.rainOffsets[idx3 + 2] = -1.8 + seededRandom(i * 7 + 3) * 6.2;
 
@@ -1080,7 +1080,7 @@ export class AlleyScene {
 
     for (let i = 0; i < this.splashCount; i++) {
       const idx3 = i * 3;
-      this.splashOffsets[idx3] = 0.0 + seededRandom(i * 11 + 1) * 31.5;
+      this.splashOffsets[idx3] = 0.5 + seededRandom(i * 11 + 1) * 27.0;
       this.splashOffsets[idx3 + 1] = 0.016;
       this.splashOffsets[idx3 + 2] = -1.4 + seededRandom(i * 11 + 2) * 3.4;
 
@@ -1277,8 +1277,8 @@ export class AlleyScene {
         this.rainOffsets[idx3] -= 9.5 * 0.14;
       }
 
-      if (this.rainOffsets[idx3] < -2) this.rainOffsets[idx3] += 37;
-      if (this.rainOffsets[idx3] > 35) this.rainOffsets[idx3] -= 37;
+      if (this.rainOffsets[idx3] < -2) this.rainOffsets[idx3] += 34;
+      if (this.rainOffsets[idx3] > 32) this.rainOffsets[idx3] -= 34;
     }
     this.rainOffsetAttr.needsUpdate = true;
 
@@ -1293,7 +1293,7 @@ export class AlleyScene {
         }
         const seed = i * 31 + Math.floor(performance.now() * 0.01);
         const idx3 = i * 3;
-        this.splashOffsets[idx3] = 0.0 + seededRandom(seed) * 31.5;
+        this.splashOffsets[idx3] = 0.5 + seededRandom(seed) * 27.0;
         this.splashOffsets[idx3 + 2] = -1.4 + seededRandom(seed + 7) * 3.4;
       }
     }
@@ -1426,10 +1426,10 @@ export class AlleyScene {
     shakeAmount: number,
     t: number
   ): void {
-    const cctvPos = new THREE.Vector3(18.6, 5.2, 9.6);
-    const cctvLook = new THREE.Vector3(10.4, 1.35, -1.2);
+    const cctvPos = new THREE.Vector3(23.8, 5.4, 8.8);
+    const cctvLook = new THREE.Vector3(15.2, 1.35, -1.2);
 
-    const clampedFocusX = Math.max(5.2, Math.min(26.2, playerX));
+    const clampedFocusX = Math.max(4.8, Math.min(23.5, playerX));
     const sidePos = new THREE.Vector3(clampedFocusX, 1.95, 9.2);
     const sideLook = new THREE.Vector3(clampedFocusX, 1.45, -2.2);
 

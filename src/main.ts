@@ -9,8 +9,6 @@ import {
   T_DOOR_SLAM,
   T_LAMP_BLOW,
   T_LAMP_FLICKER_START,
-  T_MAX,
-  T_MIN,
   T_SHOT,
   WORLD_MAX_X,
   WORLD_MIN_X,
@@ -18,6 +16,7 @@ import {
   evaluateTimeline,
   findNearestPrompt,
   lerp,
+  positionToTime,
 } from './game/timeline';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -266,13 +265,11 @@ function frame(now: number): void {
     const walkSpeed = 5.1;
 
     if (moveDir !== 0 && bulbModal.classList.contains('hidden')) {
-      const prevPlayerX = playerX;
       playerX = clamp(playerX + moveDir * walkSpeed * dt, WORLD_MIN_X + 0.5, WORLD_MAX_X - 0.5);
-      const actualDx = playerX - prevPlayerX;
       playerFacing = moveDir;
       playerWalkCycle += dt * 9.5;
       playerStride = lerp(playerStride, 1, dt * 14);
-      timelineT = clamp(timelineT + actualDx * 0.5, T_MIN, T_MAX);
+      timelineT = positionToTime(playerX);
       isRewinding = moveDir < 0;
       rainScale = isRewinding ? -1.15 : 1;
     } else {
@@ -304,15 +301,15 @@ function frame(now: number): void {
       rewindBanner.classList.remove('visible');
     }
 
-    if (bulbReplaced && timelineT >= 13.2 && moveDir > 0) {
-      mode = 'ENDING_TRANSITION';
-      stateTimer = 0;
-      activePrompt = null;
-      promptBtn.classList.add('hidden');
-      replayCue.classList.add('hidden');
-      rewindBanner.classList.remove('visible');
-    } else if (!bulbReplaced && playerX >= WORLD_MAX_X - 1.4) {
-      if (!failReplayedThisVisit) {
+    if (playerX >= 26.4) {
+      if (bulbReplaced) {
+        mode = 'ENDING_TRANSITION';
+        stateTimer = 0;
+        activePrompt = null;
+        promptBtn.classList.add('hidden');
+        replayCue.classList.add('hidden');
+        rewindBanner.classList.remove('visible');
+      } else if (!failReplayedThisVisit) {
         failReplayedThisVisit = true;
         mode = 'REPLAY_FAIL';
         stateTimer = 0;
@@ -321,24 +318,24 @@ function frame(now: number): void {
         replayCue.classList.remove('hidden');
       }
     } else {
-      if (playerX < WORLD_MAX_X - 2.6) {
+      if (playerX < 25.0) {
         failReplayedThisVisit = false;
       }
-      if (playerX < WORLD_MAX_X - 1.8) {
+      if (playerX < 26.0) {
         replayCue.classList.add('hidden');
       }
     }
   } else if (mode === 'REPLAY_FAIL') {
     if (keys.left) {
       mode = 'PLAY';
-      playerX = WORLD_MAX_X - 1.6;
-      timelineT = 13.2;
+      playerX = 26.2;
+      timelineT = positionToTime(playerX);
       prevTimelineT = timelineT;
     } else {
-      timelineT = Math.min(13.2, timelineT + dt * 1.45);
+      timelineT = Math.min(positionToTime(playerX), timelineT + dt * 1.45);
       triggerTimelineAudio(prevTimelineT, timelineT, doorProppedOpen, false);
       tapeTransport.textContent = '▶ REPLAY';
-      if (timelineT >= 13.18) {
+      if (timelineT >= positionToTime(playerX) - 0.02) {
         mode = 'PLAY';
       }
     }
@@ -372,7 +369,7 @@ function frame(now: number): void {
       corruptMessage.classList.add('hidden');
       playerX = ENTRY_X;
       playerFacing = -1;
-      timelineT = 13.0;
+      timelineT = positionToTime(playerX);
       prevTimelineT = timelineT;
       mode = 'PLAY';
     }
