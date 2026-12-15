@@ -12,10 +12,10 @@ export const ALCOVE_X = 24.8;
 export const T_COUPLE_EXIT_START = 4.2;
 export const T_DOOR_SLAM = 6.2;
 export const T_FUSE_SPARK = 6.6;
-export const T_LAMP_FLICKER_START = 7.6;
-export const T_LAMP_BLOW = 9.6;
-export const T_MURDERER_CROUCH_START = 8.4;
-export const T_MURDERER_EMERGE = 10.4;
+export const T_LAMP_FLICKER_START = 7.2;
+export const T_LAMP_BLOW = 8.8;
+export const T_MURDERER_CROUCH_START = 7.6;
+export const T_MURDERER_EMERGE = 9.2;
 export const T_SHOT = 11.5;
 
 export type GameMode =
@@ -34,7 +34,7 @@ export type InteractTargetId = 'fuse_box' | 'street_lamp' | 'murderer';
 export type DetectiveAction =
   | 'none'
   | 'crouch_inspect'
-  | 'punch';
+  | 'shoot';
 
 export interface InteractionPromptInfo {
   id: InteractTargetId;
@@ -211,16 +211,16 @@ export function evaluateTimeline(
     if (lampRestored) {
       coupleX =
         time <= 11.5
-          ? 11.15 + ((time - 5.3) / (11.5 - 5.3)) * 5.4
-          : 16.55 + (time - 11.5) * 4.6;
+          ? 11.15 + ((time - 5.3) / (11.5 - 5.3)) * 5.0
+          : 16.15 + (time - 11.5) * 4.6;
       coupleZ = 0.15;
       coupleWalk = time * 4.2;
     } else if (time < 11.2) {
-      coupleX = 11.15 + ((time - 5.3) / (11.2 - 5.3)) * 5.1;
+      coupleX = 11.15 + ((time - 5.3) / (11.2 - 5.3)) * 4.7;
       coupleZ = 0.15;
       coupleWalk = time * 4.2;
     } else {
-      coupleX = 16.25; // right under Streetlight #04 (LAMP_X = 16.5)
+      coupleX = 15.85; // directly under Streetlight #04 (LAMP_X = 16.5)
       coupleZ = 0.15;
       coupleWalk = 11.2 * 4.2;
       if (time >= T_SHOT) {
@@ -230,7 +230,7 @@ export function evaluateTimeline(
     }
   }
 
-  // 5. Murderer: starts from right extreme, slowly lurks toward 18.9,
+  // 5. Murderer: starts from right extreme, slowly lurks toward 18.2,
   //    crouches until the light goes out, then either shoots under Streetlight #04 or walks away right.
   let murdererX = 25.2;
   let murdererZ = -1.9;
@@ -244,19 +244,19 @@ export function evaluateTimeline(
 
   if (time < T_MURDERER_CROUCH_START) {
     const u = smoothstep(2.0, T_MURDERER_CROUCH_START, time);
-    murdererX = lerp(25.2, 18.9, u);
+    murdererX = lerp(25.2, 18.2, u);
     murdererZ = lerp(-1.9, -1.55, u);
     murdererFacing = -1;
     murdererWalk = u > 0 ? time * 3.0 : 0;
   } else if (lampRestored) {
     if (time < T_MURDERER_EMERGE) {
-      murdererX = 18.9;
+      murdererX = 18.2;
       murdererZ = -1.55;
       murdererFacing = -1;
       murdererCrouching = true;
     } else if (time < 11.25) {
       const u = smoothstep(T_MURDERER_EMERGE, 11.25, time);
-      murdererX = lerp(18.9, 18.4, u);
+      murdererX = lerp(18.2, 17.7, u);
       murdererZ = lerp(-1.55, -0.45, u);
       murdererFacing = -1;
       murdererWalk = time * 4.2;
@@ -264,30 +264,30 @@ export function evaluateTimeline(
       retreating = true;
       murdererFacing = 1;
       const u = smoothstep(11.25, 13.8, time);
-      murdererX = lerp(18.4, 28.2, u);
+      murdererX = lerp(17.7, 28.2, u);
       murdererZ = lerp(-0.45, -2.5, u);
       murdererWalk = time * 4.6;
     }
   } else {
     if (time < T_MURDERER_EMERGE) {
-      murdererX = 18.9;
+      murdererX = 18.2;
       murdererZ = -1.55;
       murdererFacing = -1;
       murdererCrouching = true;
     } else if (time < 11.15) {
       const u = smoothstep(T_MURDERER_EMERGE, 11.15, time);
-      murdererX = lerp(18.9, 18.3, u);
+      murdererX = lerp(18.2, 17.55, u);
       murdererZ = lerp(-1.55, 0.18, u);
       murdererFacing = -1;
       murdererWalk = time * 6.2;
     } else if (time < T_SHOT + 0.4) {
-      murdererX = 18.3;
+      murdererX = 17.55;
       murdererZ = 0.18;
       murdererFacing = -1;
       aimAmount = smoothstep(11.15, 11.45, time);
     } else {
       const u = smoothstep(T_SHOT + 0.4, 13.8, time);
-      murdererX = lerp(18.3, 22.8, u);
+      murdererX = lerp(17.55, 22.8, u);
       murdererZ = lerp(0.18, -0.35, u);
       murdererFacing = u < 0.18 ? -1 : 1;
       aimAmount = 1 - smoothstep(T_SHOT + 0.4, T_SHOT + 0.9, time);
@@ -354,15 +354,39 @@ export function evaluateTimeline(
 }
 
 /**
- * Show only one prompt at a time, for the nearest object.
+ * Show only one prompt at a time.
+ * On the first run after the CCTV video, NO other option is visible except
+ * shooting the criminal once the streetlight goes out and he emerges.
+ * On subsequent runs, punching/shooting the criminal is removed and the
+ * fuse box + streetlight investigation options are active.
  */
 export function findNearestPrompt(
   playerX: number,
-  snapshot: TimelineSnapshot
+  snapshot: TimelineSnapshot,
+  firstRun: boolean
 ): InteractionPromptInfo | null {
+  if (firstRun) {
+    if (
+      snapshot.lampBlown &&
+      snapshot.murderer.visible &&
+      snapshot.t >= T_MURDERER_EMERGE &&
+      playerX <= snapshot.murderer.x + 1.0
+    ) {
+      return {
+        id: 'murderer',
+        label: 'Shoot criminal',
+        worldX: snapshot.murderer.x,
+        worldY: 2.35,
+        worldZ: snapshot.murderer.z,
+        danger: true,
+      };
+    }
+    return null;
+  }
+
   const candidates: Array<{ dist: number; info: InteractionPromptInfo }> = [];
 
-  // Fuse Box beside Theatre Door (playerX >= 11.35 -> always after T_SHOT on first run)
+  // Fuse Box beside Theatre Door (playerX >= 11.35 -> always after T_SHOT on investigation runs)
   if (!snapshot.fuseFixed) {
     const fuseDist = Math.abs(playerX - FUSE_X);
     if (fuseDist <= 1.3) {
@@ -393,28 +417,6 @@ export function findNearestPrompt(
           worldY: 2.75,
           worldZ: -0.9,
           danger: false,
-        },
-      });
-    }
-  }
-
-  // Murderer punch trap if confronted
-  if (
-    !snapshot.lampRestored &&
-    snapshot.murderer.visible &&
-    snapshot.murderer.z > -0.9
-  ) {
-    const murdererDist = Math.abs(playerX - snapshot.murderer.x);
-    if (murdererDist <= 2.35) {
-      candidates.push({
-        dist: murdererDist,
-        info: {
-          id: 'murderer',
-          label: 'Throw a punch',
-          worldX: snapshot.murderer.x,
-          worldY: 2.35,
-          worldZ: snapshot.murderer.z,
-          danger: true,
         },
       });
     }

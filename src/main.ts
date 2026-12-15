@@ -94,6 +94,9 @@ let playerWalkCycle = 0;
 let playerStride = 0;
 let fuseFixed = false;
 let lampRestored = false;
+let firstRunMode = true;
+let shootSoundPlayed = false;
+let corruptTearPlayed = false;
 let punchLunge = 0;
 let detectiveAction: DetectiveAction = 'none';
 let detectiveActionTimer = 0;
@@ -136,7 +139,10 @@ function unlockAudio(): void {
   }
 }
 
-function resetPlayAtLeftExtreme(): void {
+function resetPlayAtLeftExtreme(isFirstRun = false): void {
+  firstRunMode = isFirstRun;
+  shootSoundPlayed = false;
+  corruptTearPlayed = false;
   fuseFixed = false;
   lampRestored = false;
   fuseMaze.reset();
@@ -177,21 +183,19 @@ function triggerInteraction(): void {
       activeInspectTarget = activePrompt.id;
       openInspectionModal(activePrompt.id);
     }
-  } else if (activePrompt.id === 'murderer') {
+  } else if (firstRunMode && activePrompt.id === 'murderer') {
     inspectModal.classList.add('hidden');
     activeInspectTarget = null;
+    promptBtn.classList.add('hidden');
+    activePrompt = null;
     mode = 'CORRUPT';
     stateTimer = 0;
-    punchLunge = 1;
-    detectiveAction = 'punch';
+    punchLunge = 0;
+    shootSoundPlayed = false;
+    corruptTearPlayed = false;
+    playerFacing = 1;
+    detectiveAction = 'shoot';
     detectiveActionTimer = 0;
-    audio.playTapeCorrupted();
-    void pixelTear.play({
-      duration: 0.72,
-      hold: 0.14,
-      out: 0.42,
-      x: (activePrompt.worldX / WORLD_MAX_X) * window.innerWidth,
-    });
   }
 }
 
@@ -207,7 +211,7 @@ prologue.start();
 function resetToIntro(): void {
   prologue.stop();
   prologueOverlay.classList.add('hidden');
-  resetPlayAtLeftExtreme();
+  resetPlayAtLeftExtreme(true);
   timelineT = 2.4;
   prevTimelineT = 2.4;
   cameraModeBlend = 0;
@@ -241,6 +245,18 @@ window.addEventListener('keydown', (e) => {
       prologue.restart();
     } else if (e.code === 'Escape' && !e.repeat) {
       prologue.finish();
+    }
+    return;
+  }
+  if (mode === 'CORRUPT') {
+    if (e.code === 'Space' && !e.repeat && !corruptMessage.classList.contains('hidden')) {
+      e.preventDefault();
+      corruptAmount = 0;
+      keys.left = false;
+      keys.right = false;
+      keys.shift = false;
+      resetPlayAtLeftExtreme(false);
+      mode = 'PLAY';
     }
     return;
   }
@@ -368,7 +384,7 @@ function frame(now: number): void {
 
     if (!entrySwapped && stateTimer >= 0.48) {
       entrySwapped = true;
-      resetPlayAtLeftExtreme();
+      resetPlayAtLeftExtreme(true);
     }
     showDetective = entrySwapped;
 
@@ -382,7 +398,8 @@ function frame(now: number): void {
     const walkSpeed = keys.shift ? 2.6 : 1.45;
 
     if (moveDir !== 0 && inspectModal.classList.contains('hidden')) {
-      playerX = clamp(playerX + moveDir * walkSpeed * dt, WORLD_MIN_X + 0.5, WORLD_MAX_X - 0.5);
+      const maxX = firstRunMode ? 10.9 : WORLD_MAX_X - 0.5;
+      playerX = clamp(playerX + moveDir * walkSpeed * dt, WORLD_MIN_X + 0.5, maxX);
       playerFacing = moveDir;
       playerWalkCycle += moveDir * dt * (keys.shift ? 7.2 : 5.4);
       playerStride = lerp(playerStride, keys.shift ? 2.0 : 1.0, dt * 14);
@@ -475,30 +492,52 @@ function frame(now: number): void {
     }
   } else if (mode === 'CORRUPT') {
     stateTimer += dt;
-    detectiveAction = 'punch';
+    detectiveAction = 'shoot';
     detectiveActionTimer = stateTimer;
     rewindMix = 0;
-    tapeTransport.textContent = '!! ERROR';
-    corruptOverlay.classList.remove('hidden');
     promptBtn.classList.add('hidden');
     rewindBanner.classList.remove('visible');
     audio.setTransportState(false, true);
 
-    if (stateTimer < 0.25) {
-      corruptAmount = lerp(0.2, 0.95, stateTimer / 0.25);
+    if (!shootSoundPlayed && stateTimer >= 0.26) {
+      shootSoundPlayed = true;
+      audio.playTimelineSound('gunshot', false, 0.9);
+    }
+
+    if (stateTimer < 1.55) {
+      corruptAmount = 0;
+      tapeTransport.textContent = '▶ PLAY';
+      corruptOverlay.classList.add('hidden');
       corruptFlashFrame.classList.add('hidden');
       corruptMessage.classList.add('hidden');
-    } else if (stateTimer < 0.45) {
-      corruptAmount = 0.15;
-      corruptFlashFrame.classList.remove('hidden');
-      corruptMessage.classList.add('hidden');
-    } else if (stateTimer < 2.15) {
-      corruptAmount = 0.72;
-      corruptFlashFrame.classList.add('hidden');
-      corruptMessage.classList.remove('hidden');
     } else {
-      resetPlayAtLeftExtreme();
-      mode = 'PLAY';
+      if (!corruptTearPlayed) {
+        corruptTearPlayed = true;
+        audio.playTapeCorrupted();
+        const tearTarget = evaluateTimeline(timelineT, fuseFixed, lampRestored);
+        void pixelTear.play({
+          duration: 0.85,
+          hold: 0.24,
+          out: 0.45,
+          x: (tearTarget.murderer.x / WORLD_MAX_X) * window.innerWidth,
+        });
+      }
+      tapeTransport.textContent = '!! ERROR';
+      corruptOverlay.classList.remove('hidden');
+
+      if (stateTimer < 1.8) {
+        corruptAmount = lerp(0.25, 0.95, (stateTimer - 1.55) / 0.25);
+        corruptFlashFrame.classList.add('hidden');
+        corruptMessage.classList.add('hidden');
+      } else if (stateTimer < 2.0) {
+        corruptAmount = 0.2;
+        corruptFlashFrame.classList.remove('hidden');
+        corruptMessage.classList.add('hidden');
+      } else {
+        corruptAmount = 0.72;
+        corruptFlashFrame.classList.add('hidden');
+        corruptMessage.classList.remove('hidden');
+      }
     }
   } else if (mode === 'ENDING_TRANSITION') {
     stateTimer += dt;
@@ -571,7 +610,7 @@ function frame(now: number): void {
   rewindTimestamp.textContent = ts;
 
   if (mode === 'PLAY' && inspectModal.classList.contains('hidden')) {
-    activePrompt = findNearestPrompt(playerX, snapshot);
+    activePrompt = findNearestPrompt(playerX, snapshot, firstRunMode);
     if (activePrompt) {
       const screenPos = scene.projectToScreen(
         activePrompt.worldX,

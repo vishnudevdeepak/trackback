@@ -339,6 +339,27 @@ body,
   color: #f4f7fb;
 }
 
+.corrupt-continue {
+  margin-top: 14px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #a9b9cb;
+}
+
+.corrupt-continue kbd {
+  display: inline-block;
+  padding: 2px 7px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  color: #f4f7fb;
+  font-family: inherit;
+  font-weight: 700;
+}
+
 /* Replay Cue (Lamp Still Blows) */
 #replay-cue {
   position: fixed;

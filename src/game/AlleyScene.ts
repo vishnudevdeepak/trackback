@@ -991,7 +991,7 @@ export class AlleyScene {
     const deathFootY = spriteH * (0.5 - 1.0 / 64);
 
     this.detective = makeSpriteRig({
-      primary: makeSpriteSheetLayer(detSheetBase, 8, 9, spriteH, spriteH, detFootY),
+      primary: makeSpriteSheetLayer(detSheetBase, 8, 11, spriteH, spriteH, detFootY),
       shadowTex: contactShadowTex,
     });
     this.detective.root.position.set(ENTRY_X, 0, 0.55);
@@ -1019,7 +1019,7 @@ export class AlleyScene {
     this.scene.add(this.coupleChild.root);
 
     this.murderer = makeSpriteRig({
-      primary: makeSpriteSheetLayer(thiefSheetBase, 8, 8, spriteH, spriteH, detFootY),
+      primary: makeSpriteSheetLayer(thiefSheetBase, 8, 9, spriteH, spriteH, detFootY),
       shadowTex: contactShadowTex,
     });
     this.scene.add(this.murderer.root);
@@ -1393,9 +1393,10 @@ export class AlleyScene {
     this.coupleWoman.root.visible = snap.couple.visible;
     this.coupleChild.root.visible = snap.couple.visible;
     if (snap.couple.visible) {
-      const coupleIsDead = !snap.lampRestored && snap.t >= T_SHOT;
+      const savedByShot = detectiveAction === 'shoot';
+      const coupleIsDead = !savedByShot && !snap.lampRestored && snap.t >= T_SHOT;
       const isMoving = snap.t >= 4.2 && (snap.lampRestored || snap.t < 11.2);
-      const isStartled = !snap.lampRestored && snap.t >= 11.2 && snap.t < T_SHOT;
+      const isStartled = !coupleIsDead && (savedByShot || (!snap.lampRestored && snap.t >= 11.2 && snap.t < T_SHOT));
 
       if (coupleIsDead && this.coupleMan.death && this.coupleWoman.death) {
         const dtShot = snap.t - T_SHOT;
@@ -1450,17 +1451,23 @@ export class AlleyScene {
       }
     }
 
-    // Murderer (thief_sheet: 0=idle,1=walk,2=sneak,3=run,4=aim,5=fire,6=knocked_out,7=crouch)
+    // Murderer (thief_sheet: 0=idle,1=walk,2=sneak,3=run,4=aim,5=fire,6=knocked_out,7=crouch,8=dying)
     this.murderer.root.visible = snap.murderer.visible;
     if (snap.murderer.visible) {
       this.murderer.root.position.set(snap.murderer.x, 0, snap.murderer.z);
-      const lurking = snap.t < 10.4;
+      const lurking = snap.t < 9.2;
       this.murderer.mat.emissiveIntensity = lurking ? 0.08 : 0.24;
       let mRow = 0;
       let mFrame = Math.floor(snap.t * 4) % 4;
-      if (punchLunge > 0) {
-        mRow = 6;
-        mFrame = Math.min(2, Math.floor(detectiveActionTimer * 6));
+      if (detectiveAction === 'shoot') {
+        if (detectiveActionTimer < 0.28) {
+          mRow = 4;
+          mFrame = 0;
+        } else {
+          mRow = 8;
+          const dtDie = detectiveActionTimer - 0.28;
+          mFrame = dtDie < 0.14 ? 0 : dtDie < 0.30 ? 1 : dtDie < 0.50 ? 2 : dtDie < 0.72 ? 3 : 4;
+        }
       } else if (snap.murderer.crouching) {
         mRow = 7;
         mFrame = Math.floor(Math.abs(snap.t) * 2.5) % 2;
@@ -1471,10 +1478,10 @@ export class AlleyScene {
         mRow = 5;
         mFrame = Math.min(2, Math.floor((snap.t - T_SHOT) * 12));
       } else if (snap.murderer.walkCycle > 0) {
-        if (!snap.lampRestored && snap.t >= 10.4 && snap.t < 11.15) {
+        if (!snap.lampRestored && snap.t >= 9.2 && snap.t < 11.15) {
           mRow = 3;
           mFrame = Math.floor(Math.abs(snap.t) * 12) % 6;
-        } else if (snap.t < 8.4) {
+        } else if (snap.t < 7.6) {
           mRow = 2;
           mFrame = Math.floor(Math.abs(snap.t) * 4.5) % 8;
         } else {
@@ -1483,10 +1490,24 @@ export class AlleyScene {
         }
       }
       setSpriteFrame(this.murderer, this.murderer.primary, mRow, mFrame, snap.murderer.facing);
-      this.murderer.contactShadow.scale.set(mRow === 6 && mFrame >= 2 ? 1.7 : 1, 1, 1);
+      this.murderer.contactShadow.scale.set(
+        (mRow === 8 && mFrame >= 3) || (mRow === 6 && mFrame >= 2) ? 1.85 : 1,
+        1,
+        1
+      );
 
-      this.muzzleLight.intensity = snap.murderer.muzzleFlash * 18;
-      this.muzzleLight.position.set(snap.murderer.x - 0.8, 1.35, snap.murderer.z);
+      if (
+        detectiveAction === 'shoot' &&
+        detectiveActionTimer >= 0.26 &&
+        detectiveActionTimer <= 0.42
+      ) {
+        const detFlash = 1 - (detectiveActionTimer - 0.26) / 0.16;
+        this.muzzleLight.intensity = detFlash * 18;
+        this.muzzleLight.position.set(playerX + 0.75 * playerFacing, 1.38, 0.58);
+      } else {
+        this.muzzleLight.intensity = snap.murderer.muzzleFlash * 18;
+        this.muzzleLight.position.set(snap.murderer.x - 0.8, 1.35, snap.murderer.z);
+      }
     } else {
       this.muzzleLight.intensity = 0;
     }
@@ -1501,20 +1522,28 @@ export class AlleyScene {
       }
     }
 
-    // Detective (detective_sheet: 0=idle,1=walk,2=run,3=punch,4=pickup_lamp,5=carry_lamp,6=fix_lamp_post,7=crouch_inspect,8=hit)
+    // Detective (detective_sheet: 0=idle,1=walk,2=run,3=punch,4=pickup,5=carry,6=arm_up,7=crouch,8=hit,9=aim_gun,10=shoot_gun)
     this.detective.root.visible = showDetective;
     if (showDetective) {
       this.detective.root.position.set(playerX, 0, 0.55);
 
       let dRow = 0;
       let dFrame = Math.floor(elapsedSec * 4) % 4;
-      if (detectiveAction === 'punch' || punchLunge > 0) {
-        dRow = 3;
-        dFrame = Math.min(4, Math.floor(detectiveActionTimer * 10));
+      if (detectiveAction === 'shoot') {
+        if (detectiveActionTimer < 0.26) {
+          dRow = 9;
+          dFrame = 0;
+        } else if (detectiveActionTimer < 0.62) {
+          dRow = 10;
+          dFrame = Math.min(2, Math.floor((detectiveActionTimer - 0.26) * 9));
+        } else {
+          dRow = 9;
+          dFrame = 0;
+        }
       } else if (detectiveAction === 'crouch_inspect') {
         dRow = 7;
         dFrame = Math.floor(elapsedSec * 3) % 2;
-      } else if (playerStride > 1.35) {
+      } else if (playerStride > 1.35 || punchLunge > 1.35) {
         dRow = 2;
         dFrame = Math.floor(Math.abs(playerWalkCycle) * 1.4) % 6;
       } else if (playerStride > 0.15) {
@@ -1534,8 +1563,8 @@ export class AlleyScene {
     const cctvPos = new THREE.Vector3(23.8, 5.4, 8.8);
     const cctvLook = new THREE.Vector3(15.2, 1.35, -1.2);
 
-    const clampedFocusX = Math.max(4.8, Math.min(23.5, playerX + 1.8));
-    const sidePos = new THREE.Vector3(clampedFocusX, 1.95, 9.8);
+    const clampedFocusX = Math.max(4.8, Math.min(23.5, playerX + 2.1));
+    const sidePos = new THREE.Vector3(clampedFocusX, 1.95, 10.5);
     const sideLook = new THREE.Vector3(clampedFocusX, 1.45, -2.2);
 
     this.camera.position.lerpVectors(cctvPos, sidePos, cameraModeBlend);
