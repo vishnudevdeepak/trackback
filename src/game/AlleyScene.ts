@@ -10,9 +10,11 @@ import {
   ENTRY_X,
   FUSE_X,
   LAMP_X,
+  T_COUPLE_EXIT_START,
   T_SHOT,
   TimelineSnapshot,
   lerp,
+  smoothstep,
 } from './timeline';
 
 interface SpriteSheetLayer {
@@ -1395,16 +1397,36 @@ export class AlleyScene {
     if (snap.couple.visible) {
       const savedByShot = detectiveAction === 'shoot';
       const coupleIsDead = !savedByShot && !snap.lampRestored && snap.t >= T_SHOT;
-      const isMoving = snap.t >= 4.2 && (snap.lampRestored || snap.t < 11.2);
+      const isMoving = snap.t >= T_COUPLE_EXIT_START && (snap.lampRestored || snap.t < 11.2);
       const isStartled = !coupleIsDead && (savedByShot || (!snap.lampRestored && snap.t >= 11.2 && snap.t < T_SHOT));
+      // Keep the family evenly spaced after exiting the door so all three are clearly visible in both CCTV and side views
+      const exitSpread = smoothstep(T_COUPLE_EXIT_START, 5.5, snap.t);
+      const manLagX = 0.3 + 0.42 * exitSpread;
+      const womanLeadX = 0.15 + 0.09 * exitSpread;
+      const childOffsetX = (womanLeadX - manLagX) * 0.5;
+      const manOffsetZ = lerp(-0.12, -0.1, exitSpread);
+      const womanOffsetZ = lerp(0.18, 0.16, exitSpread);
+      const childOffsetZ = lerp(0.24, 0.03, exitSpread);
 
       if (coupleIsDead && this.coupleMan.death && this.coupleWoman.death) {
         const dtShot = snap.t - T_SHOT;
         const df = dtShot < 0.12 ? 0 : dtShot < 0.3 ? 1 : dtShot < 0.55 ? 2 : dtShot < 0.8 ? 3 : 4;
         const fallShift = Math.min(1, dtShot / 0.8) * 0.45;
-        this.coupleMan.root.position.set(snap.couple.x - 0.32 - fallShift, 0, snap.couple.z - 0.12);
-        this.coupleWoman.root.position.set(snap.couple.x + 0.18 - fallShift * 0.85, 0, snap.couple.z + 0.18);
-        this.coupleChild.root.position.set(snap.couple.x - 0.05, 0, snap.couple.z + 0.34);
+        this.coupleMan.root.position.set(
+          snap.couple.x - (manLagX + 0.02) - fallShift,
+          0,
+          snap.couple.z + manOffsetZ
+        );
+        this.coupleWoman.root.position.set(
+          snap.couple.x + (womanLeadX + 0.03) - fallShift * 0.85,
+          0,
+          snap.couple.z + womanOffsetZ
+        );
+        this.coupleChild.root.position.set(
+          snap.couple.x + childOffsetX,
+          0,
+          snap.couple.z + lerp(childOffsetZ, 0.18, smoothstep(0, 0.85, dtShot))
+        );
         setSpriteFrame(this.coupleMan, this.coupleMan.death, 0, df, snap.couple.facing);
         setSpriteFrame(this.coupleWoman, this.coupleWoman.death, 1, df, snap.couple.facing);
         if (dtShot < 0.85) {
@@ -1424,9 +1446,9 @@ export class AlleyScene {
         this.coupleMan.contactShadow.scale.set(shadowScaleX, 1, 1);
         this.coupleWoman.contactShadow.scale.set(shadowScaleX, 1, 1);
       } else {
-        this.coupleMan.root.position.set(snap.couple.x - 0.3, 0, snap.couple.z - 0.12);
-        this.coupleWoman.root.position.set(snap.couple.x + 0.15, 0, snap.couple.z + 0.18);
-        this.coupleChild.root.position.set(snap.couple.x - 0.08, 0, snap.couple.z + 0.32);
+        this.coupleMan.root.position.set(snap.couple.x - manLagX, 0, snap.couple.z + manOffsetZ);
+        this.coupleWoman.root.position.set(snap.couple.x + womanLeadX, 0, snap.couple.z + womanOffsetZ);
+        this.coupleChild.root.position.set(snap.couple.x + childOffsetX, 0, snap.couple.z + childOffsetZ);
         this.coupleMan.contactShadow.scale.set(1, 1, 1);
         this.coupleWoman.contactShadow.scale.set(1, 1, 1);
 
