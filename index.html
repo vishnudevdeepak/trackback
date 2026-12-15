@@ -34,48 +34,31 @@
         <span id="interaction-label">Open door</span>
       </button>
 
-      <!-- Faulty Bulb Inspection View ("Take a look" at Street Lamp) -->
-      <div id="bulb-inspect-modal" class="hidden" role="dialog" aria-label="Street Lamp Bulb Inspection">
+      <!-- Inspection Modal (Fuse Box or Streetlight Clue) -->
+      <div id="inspect-modal" class="hidden" role="dialog" aria-label="Evidence Inspection">
         <div class="inspect-card">
           <div class="inspect-header">
-            <span>STREET LAMP #04 // BULB SOCKET</span>
+            <span id="inspect-title">THEATRE ALLEY // FUSE BOX</span>
             <button id="inspect-close" type="button" aria-label="Close">✕</button>
           </div>
-          <div class="inspect-diagram">
-            <svg viewBox="0 0 280 150" width="280" height="150" aria-hidden="true">
-              <rect width="280" height="150" fill="#0b0e13" />
-              <!-- Lamp hood -->
-              <polygon points="85,18 195,18 220,44 60,44" fill="#1e242d" stroke="#485360" stroke-width="2" />
-              <!-- Brass socket -->
-              <rect x="122" y="44" width="36" height="22" rx="2" fill="#7c6334" />
-              <!-- Glass bulb -->
-              <path d="M 124 66 C 102 74, 102 122, 140 128 C 178 122, 178 74, 156 66 Z" fill="#191e26" stroke="#8092a6" stroke-width="2" />
-              <!-- Charred / broken filament -->
-              <path d="M 131 68 L 134 94 L 139 87" stroke="#f2a649" stroke-width="2" fill="none" />
-              <path d="M 149 68 L 146 96 L 142 93" stroke="#7c5630" stroke-width="2" fill="none" />
-              <circle cx="140" cy="91" r="10" fill="rgba(255, 165, 70, 0.16)" />
-              <line x1="116" y1="84" x2="124" y2="92" stroke="#5b6673" stroke-width="1.5" />
-              <line x1="158" y1="100" x2="165" y2="108" stroke="#5b6673" stroke-width="1.5" />
-            </svg>
-          </div>
-          <p class="inspect-caption">
-            A <strong>faulty bulb</strong> with a fractured filament. It flickers and burns out on its own.
-            Swap in a working bulb from the archway lantern on the left.
-          </p>
+          <div id="inspect-diagram" class="inspect-diagram"></div>
+          <p id="inspect-caption" class="inspect-caption"></p>
         </div>
       </div>
 
       <!-- Tape Corrupted Failure Overlay (punching murderer) -->
       <div id="corrupt-overlay" class="hidden" aria-live="assertive">
         <div id="corrupt-flash-frame" class="hidden">
-          <!-- High-contrast single flashed clue frame of the flickering faulty bulb -->
+          <!-- Single flashed clue frame of Theatre Door slam + sparking Fuse Box -->
           <svg viewBox="0 0 320 180" class="flash-svg" aria-hidden="true">
             <rect width="320" height="180" fill="#05070a" />
-            <polygon points="105,22 215,22 242,50 78,50" fill="#1b222c" stroke="#99b4cc" stroke-width="2.5" />
-            <rect x="142" y="50" width="36" height="22" fill="#8c6d36" />
-            <path d="M 143 72 C 118 82, 118 134, 160 140 C 202 134, 202 82, 177 72 Z" fill="#151b24" stroke="#d5ecff" stroke-width="3" />
-            <path d="M 150 74 L 154 104 L 160 95 L 166 105 L 170 74" stroke="#ffe29a" stroke-width="3" fill="none" />
-            <circle cx="160" cy="100" r="24" fill="rgba(255, 224, 140, 0.35)" />
+            <rect x="46" y="34" width="58" height="110" fill="#171f2b" stroke="#85a6c7" stroke-width="2.5" />
+            <path d="M 104 90 L 164 90" stroke="#78b7e8" stroke-width="3" stroke-dasharray="6 4" />
+            <rect x="164" y="48" width="52" height="76" rx="3" fill="#1c2430" stroke="#d5ecff" stroke-width="2.5" />
+            <path d="M 184 72 L 198 84 L 182 96 L 200 110" stroke="#7fe6ff" stroke-width="3" fill="none" />
+            <circle cx="190" cy="90" r="22" fill="rgba(125, 225, 255, 0.35)" />
+            <path d="M 216 90 L 266 90" stroke="#f2a649" stroke-width="2.5" />
+            <circle cx="274" cy="90" r="10" fill="#ffe29a" />
           </svg>
         </div>
         <div id="corrupt-message" class="hidden">
@@ -92,9 +75,9 @@
       <!-- Ending Card -->
       <div id="ending-overlay" class="hidden">
         <div class="ending-card">
-          <div class="ending-tag">CAM-04 // TIMELINE RESTORED</div>
+          <div class="ending-tag">CAM-04 // LEVEL COMPLETE</div>
           <h1>Tape Undone</h1>
-          <p>You replaced the faulty bulb. The street lamp stayed lit, and the killer found no darkness to hide in.</p>
+          <p><strong>The past is recorded. But not unchangeable.</strong><br />You repaired the fuse box maze and rewound before the blackout. Streetlight #04 stayed lit, the family exited safely, and the killer retreated.</p>
           <button id="replay-btn" type="button">Watch / Play Again</button>
         </div>
       </div>
@@ -103,6 +86,12 @@
       <button id="audio-unlock-chip" type="button">
         🔊 Click or press any key to enable audio
       </button>
+
+      <!-- Detective Office 5-Slide Prologue Cutscene -->
+      <div id="prologue-overlay">
+        <canvas id="prologue-canvas" width="1600" height="573" tabindex="0"></canvas>
+        <p class="prologue-hint">Click, Space or → for next. ← goes back. R restarts.</p>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

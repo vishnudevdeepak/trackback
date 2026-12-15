@@ -1,4 +1,4 @@
-export type ReversibleSoundId = 'doorSlam' | 'lampFlicker' | 'gunshot';
+export type ReversibleSoundId = 'doorSlam' | 'fuseSpark' | 'lampFlicker' | 'gunshot';
 
 interface SoundPair {
   forward: AudioBuffer;
@@ -70,6 +70,21 @@ export class AudioEngine {
       slam[i] = Math.max(-1, Math.min(1, (thud * 0.9 + latch + rattle) * 0.95));
     }
     this.pairs.doorSlam = { forward: slamBuf, reverse: reverseAudioBuffer(this.ctx, slamBuf) };
+
+    // 1b. Fuse Box Electrical Arc / Crackling Spark (0.6s)
+    const sparkBuf = this.ctx.createBuffer(1, Math.floor(sr * 0.6), sr);
+    const spark = sparkBuf.getChannelData(0);
+    for (let i = 0; i < spark.length; i++) {
+      const t = i / sr;
+      const crackle = Math.sin(2 * Math.PI * (48 + Math.sin(t * 70) * 14) * t) * 0.35;
+      const arc = (Math.random() * 2 - 1) * (Math.sin(t * 95) > 0.15 ? 0.85 : 0.18);
+      const buzz = Math.sin(2 * Math.PI * 120 * t) * 0.25;
+      spark[i] = Math.max(-1, Math.min(1, (crackle + arc + buzz) * Math.exp(-t * 2.8)));
+    }
+    this.pairs.fuseSpark = {
+      forward: sparkBuf,
+      reverse: reverseAudioBuffer(this.ctx, sparkBuf),
+    };
 
     // 2. Street Lamp Faulty Bulb Flicker & Blowout (1.35s)
     const flickerBuf = this.ctx.createBuffer(1, Math.floor(sr * 1.35), sr);
@@ -180,11 +195,11 @@ export class AudioEngine {
     osc.start();
   }
 
-  public setTransportState(isRewinding: boolean, isPaused: boolean): void {
+  public setTransportState(_isRewinding: boolean, isPaused: boolean): void {
     if (!this.ctx || !this.rainGain || !this.rewindHumGain) return;
     const now = this.ctx.currentTime;
     this.rainGain.gain.setTargetAtTime(isPaused ? 0.05 : 0.12, now, 0.08);
-    this.rewindHumGain.gain.setTargetAtTime(isRewinding ? 0.035 : 0, now, 0.06);
+    this.rewindHumGain.gain.setTargetAtTime(0, now, 0.06);
   }
 
   public playTimelineSound(id: ReversibleSoundId, reversed: boolean, volume = 0.8): void {

@@ -148,8 +148,8 @@ body,
   font-weight: 800;
 }
 
-/* Fuse Box Inspection Modal */
-#fuse-inspect-modal {
+/* Evidence Inspection Modal */
+#inspect-modal {
   position: fixed;
   inset: 0;
   display: flex;
@@ -161,7 +161,7 @@ body,
 }
 
 .inspect-card {
-  width: min(360px, 90vw);
+  width: min(410px, 92vw);
   background: #12171f;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
@@ -208,6 +208,86 @@ body,
 
 .inspect-caption strong {
   color: #f3a65d;
+}
+
+/* Fuse Circuit Maze inside Inspection Modal */
+.maze-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.maze-io {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #82d9ff;
+  white-space: nowrap;
+}
+
+.maze-io.maze-out {
+  color: #7c8c9e;
+  align-self: flex-end;
+  margin-bottom: 58px;
+}
+
+.maze-io.maze-in {
+  align-self: flex-start;
+  margin-top: 58px;
+}
+
+.maze-io.maze-out.lit {
+  color: #5fd68d;
+  text-shadow: 0 0 10px rgba(95, 214, 141, 0.5);
+}
+
+.maze-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 42px);
+  grid-template-rows: repeat(4, 42px);
+  gap: 4px;
+  padding: 6px;
+  background: #070a0f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+
+.maze-tile {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgba(130, 160, 195, 0.22);
+  border-radius: 4px;
+  background: #121821;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.08s ease;
+}
+
+.maze-tile:hover:not(.burned) {
+  border-color: rgba(127, 230, 255, 0.75);
+  background: #182230;
+}
+
+.maze-tile:active:not(.burned) {
+  transform: scale(0.94);
+}
+
+.maze-tile.powered {
+  border-color: rgba(127, 230, 255, 0.55);
+  background: #13212c;
+}
+
+.maze-tile.burned {
+  cursor: not-allowed;
+  border-color: rgba(185, 68, 74, 0.35);
+  background: #140d10;
 }
 
 /* Tape Corrupted Failure Overlay */
@@ -349,4 +429,33 @@ body,
   font-size: 12px;
   cursor: pointer;
   z-index: 25;
+}
+
+/* Detective Office Prologue Cutscene */
+#prologue-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  color: #7fa3a3;
+  font: 14px Georgia, serif;
+  z-index: 50;
+}
+
+#prologue-canvas {
+  display: block;
+  width: 100%;
+  max-width: 1600px;
+  height: auto;
+  image-rendering: pixelated;
+  cursor: pointer;
+  outline: none;
+}
+
+.prologue-hint {
+  text-align: center;
+  margin: 12px 0 0;
 }

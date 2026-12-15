@@ -5,25 +5,134 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RewindPostShader } from './rewindShader';
 import {
-  ARCH_LAMP_X,
   DOOR_X,
+  DetectiveAction,
+  ENTRY_X,
+  FUSE_X,
   LAMP_X,
+  T_SHOT,
   TimelineSnapshot,
   lerp,
 } from './timeline';
 
-interface CharacterRig {
+interface SpriteSheetLayer {
+  tex: THREE.Texture;
+  cols: number;
+  rows: number;
+  width: number;
+  height: number;
+  footOffsetY: number;
+}
+
+interface SpriteRig {
   root: THREE.Group;
-  torso: THREE.Mesh;
-  head: THREE.Mesh;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  leftArm: THREE.Mesh;
+  mesh: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
   contactShadow: THREE.Mesh;
-  revolver?: THREE.Mesh;
-  muzzleFlash?: THREE.Mesh;
-  spareBulbGlow?: THREE.Mesh;
+  primary: SpriteSheetLayer;
+  death?: SpriteSheetLayer;
+}
+
+function loadPixelSpriteTexture(loader: THREE.TextureLoader, url: string): THREE.Texture {
+  const tex = loader.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function makeSpriteSheetLayer(
+  baseTex: THREE.Texture,
+  cols: number,
+  rows: number,
+  width: number,
+  height: number,
+  footOffsetY: number
+): SpriteSheetLayer {
+  const tex = baseTex.clone();
+  tex.needsUpdate = true;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return { tex, cols, rows, width, height, footOffsetY };
+}
+
+function makeSpriteRig(options: {
+  primary: SpriteSheetLayer;
+  death?: SpriteSheetLayer;
+  shadowTex: THREE.Texture;
+}): SpriteRig {
+  const root = new THREE.Group();
+
+  const contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 0.64),
+    new THREE.MeshBasicMaterial({
+      map: options.shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+    })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.set(0, 0.005, 0);
+  contactShadow.renderOrder = 1;
+  root.add(contactShadow);
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: options.primary.tex,
+    emissiveMap: options.primary.tex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.24,
+    roughness: 0.9,
+    metalness: 0.02,
+    alphaTest: 0.45,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  mesh.scale.set(options.primary.width, options.primary.height, 1);
+  mesh.position.set(0, options.primary.footOffsetY, 0);
+  root.add(mesh);
+
+  return {
+    root,
+    mesh,
+    mat,
+    contactShadow,
+    primary: options.primary,
+    death: options.death,
+  };
+}
+
+function setSpriteFrame(
+  rig: SpriteRig,
+  layer: SpriteSheetLayer,
+  row: number,
+  col: number,
+  facing: number
+): void {
+  if (rig.mat.map !== layer.tex) {
+    rig.mat.map = layer.tex;
+    rig.mat.emissiveMap = layer.tex;
+    rig.mat.needsUpdate = true;
+  }
+  rig.mesh.scale.set(layer.width, layer.height, 1);
+  rig.mesh.position.y = layer.footOffsetY;
+
+  const uStep = 1 / layer.cols;
+  const vStep = 1 / layer.rows;
+  const flip = facing < 0;
+
+  layer.tex.repeat.set(flip ? -uStep : uStep, vStep);
+  layer.tex.offset.set(
+    flip ? (col + 1) * uStep : col * uStep,
+    1 - (row + 1) * vStep
+  );
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -227,178 +336,9 @@ function createCobblestoneTextures(): {
   return { colorTex, roughTex };
 }
 
-function makeCharacter(options: {
-  coatColor: number;
-  pantsColor: number;
-  skinColor?: number;
-  hasHat?: boolean;
-  hatColor?: number;
-  isWoman?: boolean;
-  hasGun?: boolean;
-  canCarryBulb?: boolean;
-  shadowTex: THREE.Texture;
-}): CharacterRig {
-  const root = new THREE.Group();
-
-  const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.95, 0.72),
-    new THREE.MeshBasicMaterial({
-      map: options.shadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.85,
-    })
-  );
-  contactShadow.rotation.x = -Math.PI / 2;
-  contactShadow.position.set(0, 0.005, 0);
-  contactShadow.renderOrder = 1;
-  root.add(contactShadow);
-
-  const coatMat = new THREE.MeshStandardMaterial({
-    color: options.coatColor,
-    roughness: 0.82,
-    metalness: 0.08,
-  });
-  const pantsMat = new THREE.MeshStandardMaterial({
-    color: options.pantsColor,
-    roughness: 0.85,
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: options.skinColor ?? 0xd8c3b0,
-    roughness: 0.7,
-  });
-
-  // Pivot legs at hip (y = 0.72) so feet always meet floor at y = 0 cleanly
-  const legGeo = new THREE.BoxGeometry(0.16, 0.72, 0.16);
-  legGeo.translate(0, -0.36, 0);
-
-  const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.set(0, 0.72, -0.1);
-  leftLeg.castShadow = true;
-  root.add(leftLeg);
-
-  const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.set(0, 0.72, 0.1);
-  rightLeg.castShadow = true;
-  root.add(rightLeg);
-
-  const torsoHeight = options.isWoman ? 0.72 : 0.78;
-  const torso = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, torsoHeight, options.isWoman ? 0.38 : 0.44),
-    coatMat
-  );
-  torso.position.set(0, 0.72 + torsoHeight * 0.5 - 0.12, 0);
-  torso.castShadow = true;
-  root.add(torso);
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), skinMat);
-  head.position.set(0, 1.54, 0);
-  head.castShadow = true;
-  root.add(head);
-
-  if (options.hasHat) {
-    const hatMat = new THREE.MeshStandardMaterial({
-      color: options.hatColor ?? 0x262930,
-      roughness: 0.75,
-    });
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.03, 14), hatMat);
-    brim.position.set(0, 1.67, 0);
-    brim.castShadow = true;
-    root.add(brim);
-
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.14, 12), hatMat);
-    crown.position.set(0, 1.74, 0);
-    root.add(crown);
-  }
-
-  if (options.isWoman) {
-    const pearlMat = new THREE.MeshStandardMaterial({
-      color: 0xf7f7f2,
-      emissive: 0x333330,
-      roughness: 0.25,
-      metalness: 0.2,
-    });
-    for (let i = -2; i <= 2; i++) {
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), pearlMat);
-      bead.position.set(0.18, 1.24 - Math.abs(i) * 0.018, i * 0.045);
-      root.add(bead);
-    }
-  }
-
-  const armGeo = new THREE.BoxGeometry(0.13, 0.56, 0.13);
-  armGeo.translate(0, -0.24, 0);
-
-  const leftArm = new THREE.Mesh(armGeo, coatMat);
-  leftArm.position.set(0, 1.32, -0.26);
-  leftArm.castShadow = true;
-  root.add(leftArm);
-
-  const rightArm = new THREE.Mesh(armGeo, coatMat);
-  rightArm.position.set(0, 1.32, 0.26);
-  rightArm.castShadow = true;
-  root.add(rightArm);
-
-  let revolver: THREE.Mesh | undefined;
-  let muzzleFlash: THREE.Mesh | undefined;
-  let spareBulbGlow: THREE.Mesh | undefined;
-
-  if (options.hasGun) {
-    const gunMat = new THREE.MeshStandardMaterial({
-      color: 0x9aa4b0,
-      metalness: 0.85,
-      roughness: 0.25,
-    });
-    revolver = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.06), gunMat);
-    revolver.position.set(0.12, -0.48, 0);
-    rightArm.add(revolver);
-
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffd27a,
-      transparent: true,
-      opacity: 0,
-    });
-    muzzleFlash = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 8), flashMat);
-    muzzleFlash.rotation.z = -Math.PI / 2;
-    muzzleFlash.position.set(0.38, -0.47, 0);
-    rightArm.add(muzzleFlash);
-  }
-
-  if (options.canCarryBulb) {
-    spareBulbGlow = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffe49e })
-    );
-    spareBulbGlow.position.set(0.14, -0.49, 0);
-    spareBulbGlow.visible = false;
-    rightArm.add(spareBulbGlow);
-  }
-
-  return {
-    root,
-    torso,
-    head,
-    leftLeg,
-    rightLeg,
-    rightArm,
-    leftArm,
-    contactShadow,
-    revolver,
-    muzzleFlash,
-    spareBulbGlow,
-  };
-}
-
 function seededRandom(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
-}
-
-function animateCharacterWalk(rig: CharacterRig, walkCycle: number, speedFactor = 1): void {
-  const swing = Math.sin(walkCycle) * 0.52 * speedFactor;
-  rig.leftLeg.rotation.z = swing;
-  rig.rightLeg.rotation.z = -swing;
-  rig.leftArm.rotation.z = -swing * 0.65;
-  rig.rightArm.rotation.z = swing * 0.65;
 }
 
 export class AlleyScene {
@@ -408,10 +348,11 @@ export class AlleyScene {
   public readonly composer: EffectComposer;
   public readonly postPass: ShaderPass;
 
-  private detective: CharacterRig;
-  private coupleMan: CharacterRig;
-  private coupleWoman: CharacterRig;
-  private murderer: CharacterRig;
+  private detective: SpriteRig;
+  private coupleMan: SpriteRig;
+  private coupleWoman: SpriteRig;
+  private coupleChild: SpriteRig;
+  private murderer: SpriteRig;
   private pearlMeshes: THREE.Mesh[] = [];
 
   private backdropUniforms: {
@@ -427,9 +368,13 @@ export class AlleyScene {
     uLampIntensity: { value: number };
   };
 
-  private archBulbMesh: THREE.Mesh;
-  private archBulbMat: THREE.MeshStandardMaterial;
   private archLight: THREE.PointLight;
+
+  private fuseLedMat: THREE.MeshStandardMaterial;
+  private fuseSparkMat: THREE.MeshBasicMaterial;
+  private fuseSparkCore: THREE.Mesh;
+  private fuseSparkLight: THREE.PointLight;
+  private fuseArcLines: THREE.Line[] = [];
 
   private doorPivot: THREE.Group;
   private doorWedge: THREE.Mesh;
@@ -441,7 +386,6 @@ export class AlleyScene {
   private streetSpotLight: THREE.SpotLight;
   private streetFillLight: THREE.PointLight;
   private streetBounceLight: THREE.PointLight;
-  private carriedBulbLight: THREE.PointLight;
   private lampBulbMat: THREE.MeshStandardMaterial;
   private lampConeMat: THREE.ShaderMaterial;
   private puddleMat: THREE.MeshStandardMaterial;
@@ -450,6 +394,7 @@ export class AlleyScene {
 
   private rainGroup: THREE.Group;
   private rainOffsets: Float32Array;
+  private rainBaseOffsets: Float32Array;
   private rainStyles: Float32Array;
   private rainOffsetAttr!: THREE.InstancedBufferAttribute;
   private rainMat!: THREE.ShaderMaterial;
@@ -457,6 +402,7 @@ export class AlleyScene {
 
   private splashOffsets: Float32Array;
   private splashParams: Float32Array;
+  private splashBasePhases: Float32Array;
   private splashOffsetAttr!: THREE.InstancedBufferAttribute;
   private splashParamAttr!: THREE.InstancedBufferAttribute;
   private splashMat!: THREE.ShaderMaterial;
@@ -559,21 +505,21 @@ export class AlleyScene {
           varying vec3 vWorldPosCustom;
 
           vec3 sampleBackdropWall(vec3 wp) {
-            // Left photo: x [-0.9, 14.9] -> u [0.015, 0.985], y [0, 5.45] -> v [0.165, 0.955]
+            // Left photo trimmed at uL <= 0.905 so the painted edge lamppost beside the seam is excluded
             float uL = 0.015 + ((wp.x + 0.9) / 15.8) * 0.970;
             float vL = 0.165 + (wp.y / 5.45) * 0.790;
-            vec3 colL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), clamp(vL, 0.165, 0.955))).rgb;
+            vec3 colL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.905), clamp(vL, 0.165, 0.955))).rgb;
 
-            // Right photo: x [14.3, 32.0] -> u [0.095, 0.970], y [0, 5.85] -> v [0.322, 0.935]
-            float uR = 0.095 + ((wp.x - 14.3) / 17.7) * 0.875;
+            // Right photo: shifted slightly left to join cleanly at x ~ 13.5 without any duplicate post
+            float uR = 0.095 + ((wp.x - 13.25) / 18.75) * 0.875;
             float vR = 0.322 + (wp.y / 5.85) * 0.613;
             vec3 colR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), clamp(vR, 0.322, 0.935))).rgb;
 
-            float sideBlend = smoothstep(14.25, 14.95, wp.x);
+            float sideBlend = smoothstep(13.05, 13.85, wp.x);
             vec3 wall = mix(colL, colR, sideBlend);
 
-            // Soft darkened architectural pilaster seam around x = 14.6
-            float seamShadow = 1.0 - 0.32 * exp(-pow((wp.x - 14.6) / 0.28, 2.0));
+            // Soft darkened architectural pilaster seam around x = 13.45
+            float seamShadow = 1.0 - 0.32 * exp(-pow((wp.x - 13.45) / 0.28, 2.0));
             wall *= seamShadow;
 
             // Fade smoothly into dark stormy sky/wings outside photo bounds
@@ -657,15 +603,15 @@ export class AlleyScene {
 
             float uL = 0.015 + ((wp.x + 0.9) / 15.8) * 0.970;
             float vL = 0.165 + (yProj / 5.45) * 0.790;
-            vec3 projL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), clamp(vL, 0.102, 0.165))).rgb;
-            vec3 edgeL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.985), 0.132)).rgb;
+            vec3 projL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.905), clamp(vL, 0.102, 0.165))).rgb;
+            vec3 edgeL = texture2D(uLeftTex, vec2(clamp(uL, 0.015, 0.905), 0.132)).rgb;
 
-            float uR = 0.095 + ((wp.x - 14.3) / 17.7) * 0.875;
+            float uR = 0.095 + ((wp.x - 13.25) / 18.75) * 0.875;
             float vR = 0.322 + (yProj / 5.85) * 0.613;
             vec3 projR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), clamp(vR, 0.125, 0.322))).rgb;
             vec3 edgeR = texture2D(uRightTex, vec2(clamp(uR, 0.095, 0.970), 0.168)).rgb;
 
-            float sideBlend = smoothstep(14.25, 14.95, wp.x);
+            float sideBlend = smoothstep(13.05, 13.85, wp.x);
             vec3 projCol = mix(projL, projR, sideBlend);
             vec3 edgeCol = mix(edgeL, edgeR, sideBlend);
 
@@ -751,27 +697,97 @@ export class AlleyScene {
     puddleGlint.position.set(LAMP_X + 0.35, 0.014, 0.12);
     this.scene.add(puddleGlint);
 
-    // Working Archway Lantern Bulb on the Left (interactive: "Grab the bulb")
-    this.archBulbMat = new THREE.MeshStandardMaterial({
-      color: 0xfff0c4,
-      emissive: 0xffbc58,
-      emissiveIntensity: 2.8,
-    });
-    this.archBulbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), this.archBulbMat);
-    this.archBulbMesh.position.set(ARCH_LAMP_X, 2.74, -2.02);
-    this.scene.add(this.archBulbMesh);
-
-    // Subtle red ring around interactive archway bulb (PRD: red = changeable objects)
-    const archMarker = new THREE.Mesh(
-      new THREE.TorusGeometry(0.18, 0.025, 8, 20),
-      new THREE.MeshBasicMaterial({ color: 0xe33942 })
-    );
-    archMarker.position.set(ARCH_LAMP_X, 2.74, -2.02);
-    this.scene.add(archMarker);
-
-    this.archLight = new THREE.PointLight(0xffb85c, 26, 11, 2);
-    this.archLight.position.set(ARCH_LAMP_X, 2.7, -1.25);
+    // Subtle warm archway bounce light (painted wall lantern on backdrop-left)
+    this.archLight = new THREE.PointLight(0xffb85c, 22, 11, 2);
+    this.archLight.position.set(1.8, 2.7, -1.25);
     this.scene.add(this.archLight);
+
+    // Fuse Box & Electrical Conduit running between Theatre Door (10.15) and Streetlight (16.5)
+    const fuseGroup = new THREE.Group();
+    fuseGroup.position.set(FUSE_X, 1.48, -2.06);
+    this.scene.add(fuseGroup);
+
+    const fuseBoxMat = new THREE.MeshStandardMaterial({
+      color: 0x252c35,
+      metalness: 0.62,
+      roughness: 0.42,
+    });
+    const fuseHousing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.18), fuseBoxMat);
+    fuseHousing.castShadow = true;
+    fuseGroup.add(fuseHousing);
+
+    const fuseStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.06, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0xe38a2d, emissive: 0x451a05 })
+    );
+    fuseStripe.position.set(0, 0.21, 0.095);
+    fuseGroup.add(fuseStripe);
+
+    this.fuseLedMat = new THREE.MeshStandardMaterial({
+      color: 0x55f092,
+      emissive: 0x42e07c,
+      emissiveIntensity: 2.2,
+    });
+    const fuseLed = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), this.fuseLedMat);
+    fuseLed.position.set(0.12, 0.12, 0.1);
+    fuseGroup.add(fuseLed);
+
+    // Conduit pipe visually linking Theatre Door frame -> Fuse Box -> Streetlight base
+    const conduitMat = new THREE.MeshStandardMaterial({
+      color: 0x1e252d,
+      metalness: 0.7,
+      roughness: 0.4,
+    });
+    const doorToFusePipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, FUSE_X - DOOR_X - 0.6, 8),
+      conduitMat
+    );
+    doorToFusePipe.rotation.z = Math.PI / 2;
+    doorToFusePipe.position.set((DOOR_X + 0.6 + FUSE_X) * 0.5, 1.48, -2.12);
+    this.scene.add(doorToFusePipe);
+
+    const fuseToLampPipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, LAMP_X - FUSE_X, 8),
+      conduitMat
+    );
+    fuseToLampPipe.rotation.z = Math.PI / 2;
+    fuseToLampPipe.position.set((FUSE_X + LAMP_X) * 0.5, 0.18, -1.62);
+    this.scene.add(fuseToLampPipe);
+
+    this.fuseSparkMat = new THREE.MeshBasicMaterial({
+      color: 0x9de8ff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.fuseSparkCore = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), this.fuseSparkMat);
+    this.fuseSparkCore.position.set(0, -0.04, 0.14);
+    fuseGroup.add(this.fuseSparkCore);
+
+    for (let i = 0; i < 3; i++) {
+      const pts = [
+        new THREE.Vector3(0, 0, 0.12),
+        new THREE.Vector3((i - 1) * 0.14, -0.15, 0.22),
+        new THREE.Vector3((i - 1) * 0.24, -0.35, 0.18),
+      ];
+      const arcGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const arcLine = new THREE.Line(
+        arcGeo,
+        new THREE.LineBasicMaterial({
+          color: 0xbef0ff,
+          transparent: true,
+          opacity: 0,
+        })
+      );
+      arcLine.visible = false;
+      fuseGroup.add(arcLine);
+      this.fuseArcLines.push(arcLine);
+    }
+
+    this.fuseSparkLight = new THREE.PointLight(0x7be0ff, 0, 8, 2);
+    this.fuseSparkLight.position.set(FUSE_X, 1.45, -1.45);
+    this.scene.add(this.fuseSparkLight);
 
     // ARCHED GLASS THEATRE DOOR aligned under the red awning in Backdrop 2
     const doorTex = loader.load('/assets/theatre-door.png');
@@ -961,44 +977,49 @@ export class AlleyScene {
     this.streetBounceLight.position.set(LAMP_X + 0.4, 0.35, 0.4);
     this.scene.add(this.streetBounceLight);
 
-    // Carried spare bulb real-time light attached to detective
-    this.carriedBulbLight = new THREE.PointLight(0xffcf78, 0, 5.5, 2);
-    this.scene.add(this.carriedBulbLight);
+    // Pixel-art Sprite Characters (detective_sheet, thief_sheet, sheet_1x, death_sheet)
+    const detSheetBase = loadPixelSpriteTexture(loader, '/assets/detective_sheet.png');
+    const thiefSheetBase = loadPixelSpriteTexture(loader, '/assets/thief_sheet.png');
+    const coupleSheetBase = loadPixelSpriteTexture(loader, '/assets/sheet_1x.png');
+    const deathSheetBase = loadPixelSpriteTexture(loader, '/assets/death_sheet.png');
 
-    // Characters
-    this.detective = makeCharacter({
-      coatColor: 0x88909c,
-      pantsColor: 0x38404e,
-      hasHat: true,
-      hatColor: 0x454d59,
-      canCarryBulb: true,
+    const spriteH = 2.08;
+    const childH = 1.62;
+    const detFootY = spriteH * (0.5 - 1.5 / 64);
+    const coupleFootY = spriteH * (0.5 - 2.5 / 64);
+    const childFootY = childH * (0.5 - 2.5 / 64);
+    const deathFootY = spriteH * (0.5 - 1.0 / 64);
+
+    this.detective = makeSpriteRig({
+      primary: makeSpriteSheetLayer(detSheetBase, 8, 9, spriteH, spriteH, detFootY),
       shadowTex: contactShadowTex,
     });
-    this.detective.root.position.set(26.0, 0, 0.45);
+    this.detective.root.position.set(ENTRY_X, 0, 0.55);
     this.scene.add(this.detective.root);
 
-    this.coupleMan = makeCharacter({
-      coatColor: 0x3b465e,
-      pantsColor: 0x242a38,
+    this.coupleMan = makeSpriteRig({
+      primary: makeSpriteSheetLayer(coupleSheetBase, 8, 15, (40 / 64) * spriteH, spriteH, coupleFootY),
+      death: makeSpriteSheetLayer(deathSheetBase, 5, 2, spriteH, spriteH, deathFootY),
       shadowTex: contactShadowTex,
     });
     this.scene.add(this.coupleMan.root);
 
-    this.coupleWoman = makeCharacter({
-      coatColor: 0x5c627d,
-      pantsColor: 0x363a4d,
-      isWoman: true,
+    this.coupleWoman = makeSpriteRig({
+      primary: makeSpriteSheetLayer(coupleSheetBase, 8, 15, (40 / 64) * spriteH, spriteH, coupleFootY),
+      death: makeSpriteSheetLayer(deathSheetBase, 5, 2, spriteH, spriteH, deathFootY),
       shadowTex: contactShadowTex,
     });
     this.scene.add(this.coupleWoman.root);
 
-    this.murderer = makeCharacter({
-      coatColor: 0x222633,
-      pantsColor: 0x181b24,
-      skinColor: 0x9c8d80,
-      hasHat: true,
-      hatColor: 0x1d212b,
-      hasGun: true,
+    this.coupleChild = makeSpriteRig({
+      primary: makeSpriteSheetLayer(coupleSheetBase, 8, 15, (40 / 64) * childH, childH, childFootY),
+      shadowTex: contactShadowTex,
+    });
+    this.coupleChild.contactShadow.scale.set(0.78, 1, 0.78);
+    this.scene.add(this.coupleChild.root);
+
+    this.murderer = makeSpriteRig({
+      primary: makeSpriteSheetLayer(thiefSheetBase, 8, 8, spriteH, spriteH, detFootY),
       shadowTex: contactShadowTex,
     });
     this.scene.add(this.murderer.root);
@@ -1031,9 +1052,11 @@ export class AlleyScene {
     this.rainGroup = new THREE.Group();
     this.scene.add(this.rainGroup);
     this.rainOffsets = new Float32Array(this.rainCount * 3);
+    this.rainBaseOffsets = new Float32Array(this.rainCount * 3);
     this.rainStyles = new Float32Array(this.rainCount * 4);
     this.splashOffsets = new Float32Array(this.splashCount * 3);
     this.splashParams = new Float32Array(this.splashCount * 4);
+    this.splashBasePhases = new Float32Array(this.splashCount);
     this.initRain();
     this.buildRainMeshes();
 
@@ -1067,9 +1090,15 @@ export class AlleyScene {
   private initRain(): void {
     for (let i = 0; i < this.rainCount; i++) {
       const idx3 = i * 3;
-      this.rainOffsets[idx3] = -2 + seededRandom(i * 7 + 1) * 34;
-      this.rainOffsets[idx3 + 1] = seededRandom(i * 7 + 2) * 9.5;
-      this.rainOffsets[idx3 + 2] = -1.8 + seededRandom(i * 7 + 3) * 6.2;
+      const bx = -2 + seededRandom(i * 7 + 1) * 34;
+      const by = seededRandom(i * 7 + 2) * 9.5;
+      const bz = -1.8 + seededRandom(i * 7 + 3) * 6.2;
+      this.rainBaseOffsets[idx3] = bx;
+      this.rainBaseOffsets[idx3 + 1] = by;
+      this.rainBaseOffsets[idx3 + 2] = bz;
+      this.rainOffsets[idx3] = bx;
+      this.rainOffsets[idx3 + 1] = by;
+      this.rainOffsets[idx3 + 2] = bz;
 
       const idx4 = i * 4;
       this.rainStyles[idx4] = 0.75 + seededRandom(i * 7 + 4) * 0.6; // speedMult
@@ -1085,7 +1114,9 @@ export class AlleyScene {
       this.splashOffsets[idx3 + 2] = -1.4 + seededRandom(i * 11 + 2) * 3.4;
 
       const idx4 = i * 4;
-      this.splashParams[idx4] = seededRandom(i * 11 + 3); // phase 0..1
+      const basePhase = seededRandom(i * 11 + 3);
+      this.splashBasePhases[i] = basePhase;
+      this.splashParams[idx4] = basePhase; // phase 0..1
       this.splashParams[idx4 + 1] = 1.4 + seededRandom(i * 11 + 4) * 1.1; // speed
       this.splashParams[idx4 + 2] = 0.13 + seededRandom(i * 11 + 5) * 0.14; // maxRadius
       this.splashParams[idx4 + 3] = 0.25 + seededRandom(i * 11 + 6) * 0.32; // alpha
@@ -1110,7 +1141,7 @@ export class AlleyScene {
         uRainScale: { value: 1.0 },
         uLampX: { value: LAMP_X },
         uLampIntensity: { value: 1.0 },
-        uArchX: { value: ARCH_LAMP_X },
+        uArchX: { value: 1.8 },
         uArchLit: { value: 1.0 },
       },
       vertexShader: /* glsl */ `
@@ -1125,9 +1156,10 @@ export class AlleyScene {
           vUv = uv;
           vAlpha = aStyle.w;
 
-          float speedFactor = clamp(abs(uRainScale) * aStyle.x, 0.22, 1.45);
-          float len = mix(0.06, aStyle.y, smoothstep(0.0, 1.0, speedFactor));
-          float width = aStyle.z * mix(1.45, 1.0, smoothstep(0.0, 1.0, speedFactor));
+          float speedFactor = clamp(abs(uRainScale) * aStyle.x, 0.05, 1.45);
+          float stretch = smoothstep(0.0, 0.9, speedFactor);
+          float len = mix(0.036, aStyle.y, stretch);
+          float width = aStyle.z * mix(1.8, 1.0, stretch);
 
           vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
           vec3 rainUp = normalize(vec3(0.14, 1.0, 0.0));
@@ -1200,7 +1232,7 @@ export class AlleyScene {
       uniforms: {
         uLampX: { value: LAMP_X },
         uLampIntensity: { value: 1.0 },
-        uArchX: { value: ARCH_LAMP_X },
+        uArchX: { value: 1.8 },
         uArchLit: { value: 1.0 },
       },
       vertexShader: /* glsl */ `
@@ -1256,46 +1288,34 @@ export class AlleyScene {
     this.rainGroup.add(splashMesh);
   }
 
-  public updateRain(dt: number, timeScale: number): void {
-    this.rainMat.uniforms.uRainScale.value = timeScale;
-    const baseSpeed = 13.5 * timeScale;
+  public updateRain(rainTime: number, rainScale: number): void {
+    this.rainMat.uniforms.uRainScale.value = rainScale;
+    const baseFallSpeed = 8.8;
 
     for (let i = 0; i < this.rainCount; i++) {
       const idx3 = i * 3;
       const speedMult = this.rainStyles[i * 4];
-      const vy = baseSpeed * speedMult;
-      const vx = vy * 0.14;
+      const dy = rainTime * baseFallSpeed * speedMult;
+      const dx = -dy * 0.14;
 
-      this.rainOffsets[idx3] -= vx * dt;
-      this.rainOffsets[idx3 + 1] -= vy * dt;
+      const wrappedX = (((this.rainBaseOffsets[idx3] + 2 + dx) % 34) + 34) % 34 - 2;
+      const wrappedY = (((this.rainBaseOffsets[idx3 + 1] - dy) % 9.5) + 9.5) % 9.5;
 
-      if (this.rainOffsets[idx3 + 1] < 0) {
-        this.rainOffsets[idx3 + 1] += 9.5;
-        this.rainOffsets[idx3] += 9.5 * 0.14;
-      } else if (this.rainOffsets[idx3 + 1] > 9.5) {
-        this.rainOffsets[idx3 + 1] -= 9.5;
-        this.rainOffsets[idx3] -= 9.5 * 0.14;
-      }
-
-      if (this.rainOffsets[idx3] < -2) this.rainOffsets[idx3] += 34;
-      if (this.rainOffsets[idx3] > 32) this.rainOffsets[idx3] -= 34;
+      this.rainOffsets[idx3] = wrappedX;
+      this.rainOffsets[idx3 + 1] = wrappedY;
     }
     this.rainOffsetAttr.needsUpdate = true;
 
     for (let i = 0; i < this.splashCount; i++) {
       const idx4 = i * 4;
-      this.splashParams[idx4] += dt * this.splashParams[idx4 + 1] * timeScale;
-      if (this.splashParams[idx4] > 1.0 || this.splashParams[idx4] < 0.0) {
-        if (this.splashParams[idx4] > 1.0) {
-          this.splashParams[idx4] -= 1.0;
-        } else {
-          this.splashParams[idx4] += 1.0;
-        }
-        const seed = i * 31 + Math.floor(performance.now() * 0.01);
-        const idx3 = i * 3;
-        this.splashOffsets[idx3] = 0.5 + seededRandom(seed) * 27.0;
-        this.splashOffsets[idx3 + 2] = -1.4 + seededRandom(seed + 7) * 3.4;
-      }
+      const rawPhase = this.splashBasePhases[i] + rainTime * this.splashParams[idx4 + 1] * 0.72;
+      const cycle = Math.floor(rawPhase);
+      this.splashParams[idx4] = rawPhase - cycle;
+
+      const seed = i * 31 + cycle;
+      const idx3 = i * 3;
+      this.splashOffsets[idx3] = 0.5 + seededRandom(seed) * 27.0;
+      this.splashOffsets[idx3 + 2] = -1.4 + seededRandom(seed + 7) * 3.4;
     }
     this.splashParamAttr.needsUpdate = true;
     this.splashOffsetAttr.needsUpdate = true;
@@ -1309,7 +1329,9 @@ export class AlleyScene {
     playerFacing: number,
     showDetective: boolean,
     punchLunge: number,
-    hasSpareBulb: boolean
+    elapsedSec: number,
+    detectiveAction: DetectiveAction,
+    detectiveActionTimer: number
   ): void {
     // Backdrop & projected floor brightness reflects the faulty vs. steady street lamp
     this.backdropUniforms.uEmissiveScale.value = lerp(0.66, 0.90, snap.lampIntensity);
@@ -1317,20 +1339,39 @@ export class AlleyScene {
     this.groundUniforms.uEmissiveScale.value = lerp(0.64, 0.88, snap.lampIntensity);
     this.groundUniforms.uLampIntensity.value = snap.lampIntensity;
 
-    // Archway bulb dims once grabbed or installed
-    const archLit = !hasSpareBulb && !snap.bulbReplaced;
-    this.archBulbMat.emissiveIntensity = archLit ? 2.8 : 0.05;
-    this.archLight.intensity = archLit ? 26 : 0.4;
+    // Warm archway ambient bounce
+    this.archLight.intensity = 22;
 
     // Rain & puddle specular glints respond to streetlamp & archway light
     this.rainMat.uniforms.uLampIntensity.value = snap.lampIntensity;
-    this.rainMat.uniforms.uArchLit.value = archLit ? 1.0 : 0.0;
+    this.rainMat.uniforms.uArchLit.value = 1.0;
     this.splashMat.uniforms.uLampIntensity.value = snap.lampIntensity;
-    this.splashMat.uniforms.uArchLit.value = archLit ? 1.0 : 0.0;
+    this.splashMat.uniforms.uArchLit.value = 1.0;
+
+    // Fuse Box status LED + crackling electrical spark arcs
+    if (snap.fuseTripped) {
+      this.fuseLedMat.color.setHex(0xf24e4e);
+      this.fuseLedMat.emissive.setHex(0xe82e2e);
+    } else {
+      this.fuseLedMat.color.setHex(0x55f092);
+      this.fuseLedMat.emissive.setHex(0x42e07c);
+    }
+    this.fuseSparkMat.opacity = snap.fuseSpark * 0.9;
+    this.fuseSparkCore.scale.setScalar(0.65 + snap.fuseSpark * 0.9);
+    this.fuseSparkLight.intensity = snap.fuseSpark * 26;
+    for (let i = 0; i < this.fuseArcLines.length; i++) {
+      const arc = this.fuseArcLines[i];
+      const showArc = snap.fuseSpark > 0.12 && ((Math.floor(snap.t * 42) + i) % 2 === 0);
+      arc.visible = showArc;
+      if (showArc) {
+        (arc.material as THREE.LineBasicMaterial).opacity = snap.fuseSpark;
+        arc.rotation.z = Math.sin(snap.t * 45 + i * 2.1) * 0.5;
+      }
+    }
 
     // Theatre Door & Interior Spill Light
     this.doorPivot.rotation.y = -snap.doorAngle;
-    this.doorWedge.visible = snap.doorProppedOpen;
+    this.doorWedge.visible = false;
     this.doorWallGroup.position.x =
       DOOR_X + (snap.doorShake > 0 ? Math.sin(snap.t * 95) * 0.03 * snap.doorShake : 0);
     const openFrac = Math.min(1, snap.doorAngle / 0.8);
@@ -1347,42 +1388,103 @@ export class AlleyScene {
     this.puddleMat.emissiveIntensity = lerp(0.14, 0.72, snap.lampIntensity);
     this.puddleGlintMat.opacity = snap.lampIntensity * 0.24;
 
-    // Couple
+    // Family (Man + Woman + Child from sheet_1x & death_sheet)
     this.coupleMan.root.visible = snap.couple.visible;
     this.coupleWoman.root.visible = snap.couple.visible;
+    this.coupleChild.root.visible = snap.couple.visible;
     if (snap.couple.visible) {
-      this.coupleMan.root.position.set(snap.couple.x - 0.3, 0, snap.couple.z - 0.12);
-      this.coupleWoman.root.position.set(snap.couple.x + 0.15, 0, snap.couple.z + 0.18);
-      const coupleRotY = snap.couple.facing >= 0 ? 0 : Math.PI;
-      this.coupleMan.root.rotation.y = coupleRotY;
-      this.coupleWoman.root.rotation.y = coupleRotY;
+      const coupleIsDead = !snap.lampRestored && snap.t >= T_SHOT;
+      const isMoving = snap.t >= 4.2 && (snap.lampRestored || snap.t < 11.2);
+      const isStartled = !snap.lampRestored && snap.t >= 11.2 && snap.t < T_SHOT;
 
-      const recoil = snap.couple.recoiling;
-      const isMoving = snap.t >= 5.15 && (snap.bulbReplaced || snap.t < 11.2);
-      animateCharacterWalk(this.coupleMan, snap.couple.walkCycle, isMoving ? 1 : 0);
-      animateCharacterWalk(this.coupleWoman, snap.couple.walkCycle + 0.4, isMoving ? 1 : 0);
+      if (coupleIsDead && this.coupleMan.death && this.coupleWoman.death) {
+        const dtShot = snap.t - T_SHOT;
+        const df = dtShot < 0.12 ? 0 : dtShot < 0.3 ? 1 : dtShot < 0.55 ? 2 : dtShot < 0.8 ? 3 : 4;
+        const fallShift = Math.min(1, dtShot / 0.8) * 0.45;
+        this.coupleMan.root.position.set(snap.couple.x - 0.32 - fallShift, 0, snap.couple.z - 0.12);
+        this.coupleWoman.root.position.set(snap.couple.x + 0.18 - fallShift * 0.85, 0, snap.couple.z + 0.18);
+        this.coupleChild.root.position.set(snap.couple.x - 0.05, 0, snap.couple.z + 0.34);
+        setSpriteFrame(this.coupleMan, this.coupleMan.death, 0, df, snap.couple.facing);
+        setSpriteFrame(this.coupleWoman, this.coupleWoman.death, 1, df, snap.couple.facing);
+        if (dtShot < 0.85) {
+          setSpriteFrame(this.coupleChild, this.coupleChild.primary, 13, Math.floor(Math.abs(snap.t) * 6) % 4, -1);
+        } else if (dtShot < 1.25) {
+          setSpriteFrame(this.coupleChild, this.coupleChild.primary, 14, 0, -1);
+        } else {
+          setSpriteFrame(
+            this.coupleChild,
+            this.coupleChild.primary,
+            14,
+            1 + (Math.floor(Math.abs(snap.t) * 6) % 4),
+            -1
+          );
+        }
+        const shadowScaleX = df >= 3 ? 1.85 : 1.0;
+        this.coupleMan.contactShadow.scale.set(shadowScaleX, 1, 1);
+        this.coupleWoman.contactShadow.scale.set(shadowScaleX, 1, 1);
+      } else {
+        this.coupleMan.root.position.set(snap.couple.x - 0.3, 0, snap.couple.z - 0.12);
+        this.coupleWoman.root.position.set(snap.couple.x + 0.15, 0, snap.couple.z + 0.18);
+        this.coupleChild.root.position.set(snap.couple.x - 0.08, 0, snap.couple.z + 0.32);
+        this.coupleMan.contactShadow.scale.set(1, 1, 1);
+        this.coupleWoman.contactShadow.scale.set(1, 1, 1);
 
-      this.coupleWoman.torso.rotation.z = recoil * 0.35;
-      this.coupleMan.torso.rotation.z = recoil * 0.25;
+        if (isMoving) {
+          const mf = Math.floor(Math.abs(snap.couple.walkCycle) * 1.5) % 8;
+          const wf = Math.floor(Math.abs(snap.couple.walkCycle + 0.4) * 1.5) % 8;
+          const cf = Math.floor(Math.abs(snap.couple.walkCycle + 0.2) * 1.5) % 8;
+          setSpriteFrame(this.coupleMan, this.coupleMan.primary, 1, mf, snap.couple.facing);
+          setSpriteFrame(this.coupleWoman, this.coupleWoman.primary, 4, wf, snap.couple.facing);
+          setSpriteFrame(this.coupleChild, this.coupleChild.primary, 12, cf, snap.couple.facing);
+        } else if (isStartled) {
+          const sf = Math.floor(snap.t * 4) % 2;
+          setSpriteFrame(this.coupleMan, this.coupleMan.primary, 2, sf, snap.couple.facing);
+          setSpriteFrame(this.coupleWoman, this.coupleWoman.primary, 5, sf, snap.couple.facing);
+          setSpriteFrame(this.coupleChild, this.coupleChild.primary, 13, sf, snap.couple.facing);
+        } else {
+          const idf = Math.floor(snap.t * 3) % 4;
+          setSpriteFrame(this.coupleMan, this.coupleMan.primary, 0, idf, snap.couple.facing);
+          setSpriteFrame(this.coupleWoman, this.coupleWoman.primary, 3, idf, snap.couple.facing);
+          setSpriteFrame(this.coupleChild, this.coupleChild.primary, 11, idf % 2, snap.couple.facing);
+        }
+      }
     }
 
-    // Murderer
+    // Murderer (thief_sheet: 0=idle,1=walk,2=sneak,3=run,4=aim,5=fire,6=knocked_out,7=crouch)
     this.murderer.root.visible = snap.murderer.visible;
     if (snap.murderer.visible) {
       this.murderer.root.position.set(snap.murderer.x, 0, snap.murderer.z);
-      this.murderer.root.rotation.y = snap.murderer.facing > 0 ? 0 : Math.PI;
-      animateCharacterWalk(
-        this.murderer,
-        snap.murderer.walkCycle,
-        snap.murderer.walkCycle !== 0 ? 1 : 0
-      );
-      if (snap.murderer.aimAmount > 0.01) {
-        this.murderer.rightArm.rotation.z = snap.murderer.aimAmount * (Math.PI / 2 - 0.05);
+      const lurking = snap.t < 10.4;
+      this.murderer.mat.emissiveIntensity = lurking ? 0.08 : 0.24;
+      let mRow = 0;
+      let mFrame = Math.floor(snap.t * 4) % 4;
+      if (punchLunge > 0) {
+        mRow = 6;
+        mFrame = Math.min(2, Math.floor(detectiveActionTimer * 6));
+      } else if (snap.murderer.crouching) {
+        mRow = 7;
+        mFrame = Math.floor(Math.abs(snap.t) * 2.5) % 2;
+      } else if (snap.murderer.aimAmount > 0.2 && snap.t < T_SHOT) {
+        mRow = 4;
+        mFrame = 0;
+      } else if (!snap.lampRestored && snap.t >= T_SHOT && snap.t < T_SHOT + 0.35) {
+        mRow = 5;
+        mFrame = Math.min(2, Math.floor((snap.t - T_SHOT) * 12));
+      } else if (snap.murderer.walkCycle > 0) {
+        if (!snap.lampRestored && snap.t >= 10.4 && snap.t < 11.15) {
+          mRow = 3;
+          mFrame = Math.floor(Math.abs(snap.t) * 12) % 6;
+        } else if (snap.t < 8.4) {
+          mRow = 2;
+          mFrame = Math.floor(Math.abs(snap.t) * 4.5) % 8;
+        } else {
+          mRow = 1;
+          mFrame = Math.floor(Math.abs(snap.t) * 8) % 8;
+        }
       }
-      if (this.murderer.muzzleFlash) {
-        (this.murderer.muzzleFlash.material as THREE.MeshBasicMaterial).opacity =
-          snap.murderer.muzzleFlash;
-      }
+      setSpriteFrame(this.murderer, this.murderer.primary, mRow, mFrame, snap.murderer.facing);
+      this.murderer.contactShadow.scale.set(mRow === 6 && mFrame >= 2 ? 1.7 : 1, 1, 1);
+
       this.muzzleLight.intensity = snap.murderer.muzzleFlash * 18;
       this.muzzleLight.position.set(snap.murderer.x - 0.8, 1.35, snap.murderer.z);
     } else {
@@ -1399,24 +1501,27 @@ export class AlleyScene {
       }
     }
 
-    // Detective
+    // Detective (detective_sheet: 0=idle,1=walk,2=run,3=punch,4=pickup_lamp,5=carry_lamp,6=fix_lamp_post,7=crouch_inspect,8=hit)
     this.detective.root.visible = showDetective;
     if (showDetective) {
       this.detective.root.position.set(playerX, 0, 0.55);
-      this.detective.root.rotation.y = playerFacing >= 0 ? 0 : Math.PI;
-      animateCharacterWalk(this.detective, playerWalkCycle, playerStride);
-      if (this.detective.spareBulbGlow) {
-        const carrying = hasSpareBulb && !snap.bulbReplaced;
-        this.detective.spareBulbGlow.visible = carrying;
-        this.carriedBulbLight.intensity = carrying ? 8.5 : 0;
-        this.carriedBulbLight.position.set(playerX + playerFacing * 0.25, 1.05, 0.85);
+
+      let dRow = 0;
+      let dFrame = Math.floor(elapsedSec * 4) % 4;
+      if (detectiveAction === 'punch' || punchLunge > 0) {
+        dRow = 3;
+        dFrame = Math.min(4, Math.floor(detectiveActionTimer * 10));
+      } else if (detectiveAction === 'crouch_inspect') {
+        dRow = 7;
+        dFrame = Math.floor(elapsedSec * 3) % 2;
+      } else if (playerStride > 1.35) {
+        dRow = 2;
+        dFrame = Math.floor(Math.abs(playerWalkCycle) * 1.4) % 6;
+      } else if (playerStride > 0.15) {
+        dRow = 1;
+        dFrame = Math.floor(Math.abs(playerWalkCycle) * 1.15) % 8;
       }
-      if (punchLunge > 0) {
-        this.detective.rightArm.rotation.z = punchLunge * (Math.PI / 2);
-        this.detective.torso.rotation.z = -punchLunge * 0.25;
-      } else {
-        this.detective.torso.rotation.z = 0;
-      }
+      setSpriteFrame(this.detective, this.detective.primary, dRow, dFrame, playerFacing);
     }
   }
 
@@ -1429,8 +1534,8 @@ export class AlleyScene {
     const cctvPos = new THREE.Vector3(23.8, 5.4, 8.8);
     const cctvLook = new THREE.Vector3(15.2, 1.35, -1.2);
 
-    const clampedFocusX = Math.max(4.8, Math.min(23.5, playerX));
-    const sidePos = new THREE.Vector3(clampedFocusX, 1.95, 9.2);
+    const clampedFocusX = Math.max(4.8, Math.min(23.5, playerX + 1.8));
+    const sidePos = new THREE.Vector3(clampedFocusX, 1.95, 9.8);
     const sideLook = new THREE.Vector3(clampedFocusX, 1.45, -2.2);
 
     this.camera.position.lerpVectors(cctvPos, sidePos, cameraModeBlend);

@@ -1,12 +1,18 @@
 import './style.css';
 import { AlleyScene } from './game/AlleyScene';
 import { AudioEngine } from './game/AudioEngine';
+import { FuseMazeController } from './game/fuseMaze';
+import { pixelTear } from './game/pixelTear';
+import { ProloguePlayer } from './game/prologue';
 import {
+  DetectiveAction,
   ENTRY_X,
+  FUSE_X,
   GameMode,
   InteractionPromptInfo,
   LAMP_X,
   T_DOOR_SLAM,
+  T_FUSE_SPARK,
   T_LAMP_BLOW,
   T_LAMP_FLICKER_START,
   T_SHOT,
@@ -19,27 +25,30 @@ import {
   positionToTime,
 } from './game/timeline';
 
+// DOM References
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-const camLabel = document.getElementById('cam-label') as HTMLElement;
-const recDot = document.querySelector('.rec-dot') as HTMLElement;
-const tapeTransport = document.getElementById('tape-transport') as HTMLElement;
-const tapeTimestamp = document.getElementById('tape-timestamp') as HTMLElement;
-const rewindBanner = document.getElementById('rewind-banner') as HTMLElement;
-const rewindTimestamp = document.getElementById('rewind-timestamp') as HTMLElement;
+const camLabel = document.getElementById('cam-label') as HTMLSpanElement;
+const recDot = document.querySelector('.rec-dot') as HTMLSpanElement;
+const tapeTransport = document.getElementById('tape-transport') as HTMLSpanElement;
+const tapeTimestamp = document.getElementById('tape-timestamp') as HTMLSpanElement;
+const rewindBanner = document.getElementById('rewind-banner') as HTMLDivElement;
+const rewindTimestamp = document.getElementById('rewind-timestamp') as HTMLSpanElement;
 const promptBtn = document.getElementById('interaction-prompt') as HTMLButtonElement;
-const promptLabel = document.getElementById('interaction-label') as HTMLElement;
-
-const bulbModal = document.getElementById('bulb-inspect-modal') as HTMLElement;
-const inspectCloseBtn = document.getElementById('inspect-close') as HTMLButtonElement;
-
-const corruptOverlay = document.getElementById('corrupt-overlay') as HTMLElement;
-const corruptFlashFrame = document.getElementById('corrupt-flash-frame') as HTMLElement;
-const corruptMessage = document.getElementById('corrupt-message') as HTMLElement;
-
-const replayCue = document.getElementById('replay-cue') as HTMLElement;
-const endingOverlay = document.getElementById('ending-overlay') as HTMLElement;
+const promptLabel = document.getElementById('interaction-label') as HTMLSpanElement;
+const inspectModal = document.getElementById('inspect-modal') as HTMLDivElement;
+const inspectTitle = document.getElementById('inspect-title') as HTMLSpanElement;
+const inspectDiagram = document.getElementById('inspect-diagram') as HTMLDivElement;
+const inspectCaption = document.getElementById('inspect-caption') as HTMLParagraphElement;
+const inspectClose = document.getElementById('inspect-close') as HTMLButtonElement;
+const corruptOverlay = document.getElementById('corrupt-overlay') as HTMLDivElement;
+const corruptFlashFrame = document.getElementById('corrupt-flash-frame') as HTMLDivElement;
+const corruptMessage = document.getElementById('corrupt-message') as HTMLDivElement;
+const replayCue = document.getElementById('replay-cue') as HTMLDivElement;
+const endingOverlay = document.getElementById('ending-overlay') as HTMLDivElement;
 const replayBtn = document.getElementById('replay-btn') as HTMLButtonElement;
 const audioUnlockChip = document.getElementById('audio-unlock-chip') as HTMLButtonElement;
+const prologueOverlay = document.getElementById('prologue-overlay') as HTMLDivElement;
+const prologueCanvas = document.getElementById('prologue-canvas') as HTMLCanvasElement;
 
 const scene = new AlleyScene(canvas);
 const audio = new AudioEngine();
@@ -51,31 +60,73 @@ function formatTimestamp(t: number): string {
   return `23:14:${String(whole).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
 }
 
+function openInspectionModal(kind: 'fuse_box' | 'street_lamp'): void {
+  if (kind === 'fuse_box') {
+    inspectTitle.textContent = 'THEATRE ALLEY // FUSE BOX MAZE';
+    fuseMaze.mount(inspectDiagram);
+    inspectCaption.innerHTML = fuseFixed
+      ? '<strong>Circuit repaired!</strong> Now walk <strong>left (◄◄ Rewind)</strong> past the blackout so Streetlight #04 stays lit.'
+      : 'Click circuit tiles to route current from <strong>IN ⚡</strong> to <strong>LAMP #04</strong> around the burned breakers.';
+  } else {
+    inspectTitle.textContent = 'STREETLIGHT #04 // POWER FEED';
+    inspectDiagram.innerHTML = `
+      <svg viewBox="0 0 280 150" width="280" height="150" aria-hidden="true">
+        <rect width="280" height="150" fill="#0b0e13" />
+        <polygon points="85,18 195,18 220,44 60,44" fill="#1e242d" stroke="#485360" stroke-width="2" />
+        <rect x="122" y="44" width="36" height="22" rx="2" fill="#7c6334" />
+        <path d="M 124 66 C 102 74, 102 122, 140 128 C 178 122, 178 74, 156 66 Z" fill="#191e26" stroke="#8092a6" stroke-width="2" />
+        <path d="M 130 68 L 134 94 L 140 86 L 146 95 L 150 68" stroke="#7fb9e8" stroke-width="2" fill="none" />
+        <text x="140" y="143" fill="#899bad" font-size="9" text-anchor="middle" font-family="monospace">FEED FROM THEATRE FUSE BOX</text>
+      </svg>`;
+    inspectCaption.innerHTML =
+      'The bulb is intact—power dropped when the <strong>fuse box beside the theatre door</strong> shorted out. Repair the fuse maze, then rewind left past the outage.';
+  }
+  inspectModal.classList.remove('hidden');
+}
+
 // Game State
-let mode: GameMode = 'INTRO';
-let timelineT = 4.4;
-let prevTimelineT = 4.4;
+let mode: GameMode = 'PROLOGUE';
+let timelineT = 2.4;
+let prevTimelineT = 2.4;
 let playerX = ENTRY_X;
-let playerFacing = -1;
+let playerFacing = 1;
 let playerWalkCycle = 0;
 let playerStride = 0;
-let doorProppedOpen = false;
-let hasSpareBulb = false;
-let bulbReplaced = false;
+let fuseFixed = false;
+let lampRestored = false;
 let punchLunge = 0;
+let detectiveAction: DetectiveAction = 'none';
+let detectiveActionTimer = 0;
+let activeInspectTarget: 'fuse_box' | 'street_lamp' | null = null;
+
+const fuseMaze = new FuseMazeController(
+  () => {
+    fuseFixed = true;
+    audio.playBulbSwap();
+    inspectCaption.innerHTML =
+      '<strong>Circuit repaired!</strong> Now walk <strong>left (◄◄ Rewind)</strong> past the blackout (23:14:13.60) so Streetlight #04 never goes out.';
+  },
+  () => {
+    unlockAudio();
+    audio.playDoorLatch();
+  }
+);
 
 let cameraModeBlend = 0;
 let cctvMix = 1;
 let rewindMix = 0;
 let corruptAmount = 0;
+let rainScale = 1;
 
 let stateTimer = 0;
+let entrySwapped = false;
 let failReplayedThisVisit = false;
 let activePrompt: InteractionPromptInfo | null = null;
 
 const keys = {
   left: false,
   right: false,
+  shift: false,
 };
 
 function unlockAudio(): void {
@@ -85,132 +136,192 @@ function unlockAudio(): void {
   }
 }
 
+function resetPlayAtLeftExtreme(): void {
+  fuseFixed = false;
+  lampRestored = false;
+  fuseMaze.reset();
+  playerX = ENTRY_X;
+  playerFacing = 1;
+  playerWalkCycle = 0;
+  playerStride = 0;
+  punchLunge = 0;
+  detectiveAction = 'none';
+  detectiveActionTimer = 0;
+  activeInspectTarget = null;
+  timelineT = positionToTime(ENTRY_X);
+  prevTimelineT = timelineT;
+  cameraModeBlend = 1;
+  cctvMix = 0;
+  rewindMix = 0;
+  corruptAmount = 0;
+  rainScale = 0;
+  failReplayedThisVisit = false;
+  inspectModal.classList.add('hidden');
+  replayCue.classList.add('hidden');
+  corruptOverlay.classList.add('hidden');
+  corruptFlashFrame.classList.add('hidden');
+  corruptMessage.classList.add('hidden');
+  recDot.classList.remove('restored');
+  camLabel.textContent = 'CAM-04 // THEATRE ALLEY';
+}
+
 function triggerInteraction(): void {
   if (mode !== 'PLAY' || !activePrompt) return;
   unlockAudio();
 
-  if (activePrompt.id === 'arch_bulb') {
-    hasSpareBulb = true;
-    audio.playBulbSwap();
-  } else if (activePrompt.id === 'door') {
-    doorProppedOpen = !doorProppedOpen;
-    audio.playDoorLatch();
-  } else if (activePrompt.id === 'street_lamp') {
-    if (hasSpareBulb) {
-      hasSpareBulb = false;
-      bulbReplaced = true;
-      failReplayedThisVisit = false;
-      bulbModal.classList.add('hidden');
-      audio.playBulbSwap();
+  if (activePrompt.id === 'fuse_box' || activePrompt.id === 'street_lamp') {
+    if (!inspectModal.classList.contains('hidden')) {
+      inspectModal.classList.add('hidden');
+      activeInspectTarget = null;
     } else {
-      bulbModal.classList.toggle('hidden');
+      activeInspectTarget = activePrompt.id;
+      openInspectionModal(activePrompt.id);
     }
   } else if (activePrompt.id === 'murderer') {
-    bulbModal.classList.add('hidden');
+    inspectModal.classList.add('hidden');
+    activeInspectTarget = null;
     mode = 'CORRUPT';
     stateTimer = 0;
     punchLunge = 1;
+    detectiveAction = 'punch';
+    detectiveActionTimer = 0;
     audio.playTapeCorrupted();
+    void pixelTear.play({
+      duration: 0.72,
+      hold: 0.14,
+      out: 0.42,
+      x: (activePrompt.worldX / WORLD_MAX_X) * window.innerWidth,
+    });
   }
 }
 
+function enterIntroFromPrologue(): void {
+  prologue.stop();
+  prologueOverlay.classList.add('hidden');
+  resetToIntro();
+}
+
+const prologue = new ProloguePlayer(prologueCanvas, enterIntroFromPrologue);
+prologue.start();
+
 function resetToIntro(): void {
-  doorProppedOpen = false;
-  hasSpareBulb = false;
-  bulbReplaced = false;
-  playerX = ENTRY_X;
-  playerFacing = -1;
-  playerWalkCycle = 0;
-  playerStride = 0;
-  punchLunge = 0;
-  timelineT = 4.4;
-  prevTimelineT = 4.4;
+  prologue.stop();
+  prologueOverlay.classList.add('hidden');
+  resetPlayAtLeftExtreme();
+  timelineT = 2.4;
+  prevTimelineT = 2.4;
   cameraModeBlend = 0;
   cctvMix = 1;
-  rewindMix = 0;
-  corruptAmount = 0;
+  rainScale = 1;
   stateTimer = 0;
-  failReplayedThisVisit = false;
+  entrySwapped = false;
   mode = 'INTRO';
 
-  bulbModal.classList.add('hidden');
-  corruptOverlay.classList.add('hidden');
-  corruptFlashFrame.classList.add('hidden');
-  corruptMessage.classList.add('hidden');
-  replayCue.classList.add('hidden');
   endingOverlay.classList.add('hidden');
   promptBtn.classList.add('hidden');
-  recDot.classList.remove('restored');
-  camLabel.textContent = 'CAM-04 // THEATRE ALLEY';
 }
 
 // Event Listeners
 window.addEventListener('resize', () => scene.resize());
 
+prologueCanvas.addEventListener('click', () => {
+  unlockAudio();
+  if (mode === 'PROLOGUE') prologue.next();
+});
+
 window.addEventListener('keydown', (e) => {
   unlockAudio();
+  if (mode === 'PROLOGUE') {
+    if ((e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') && !e.repeat) {
+      e.preventDefault();
+      prologue.next();
+    } else if (e.code === 'ArrowLeft' && !e.repeat) {
+      prologue.prev();
+    } else if (e.code === 'KeyR' && !e.repeat) {
+      prologue.restart();
+    } else if (e.code === 'Escape' && !e.repeat) {
+      prologue.finish();
+    }
+    return;
+  }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
 
   if ((e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
-    if (!bulbModal.classList.contains('hidden') && activePrompt?.id !== 'street_lamp') {
-      bulbModal.classList.add('hidden');
+    if (
+      !inspectModal.classList.contains('hidden') &&
+      activePrompt?.id !== 'fuse_box' &&
+      activePrompt?.id !== 'street_lamp'
+    ) {
+      inspectModal.classList.add('hidden');
+      activeInspectTarget = null;
       return;
     }
     triggerInteraction();
   }
 
-  if (e.code === 'Escape') {
-    bulbModal.classList.add('hidden');
+  if (e.code === 'Escape' && !inspectModal.classList.contains('hidden')) {
+    inspectModal.classList.add('hidden');
+    activeInspectTarget = null;
   }
 });
 
 window.addEventListener('keyup', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = false;
 });
 
-window.addEventListener('pointerdown', unlockAudio, { once: true });
-audioUnlockChip.addEventListener('click', unlockAudio);
 promptBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   triggerInteraction();
 });
-inspectCloseBtn.addEventListener('click', () => bulbModal.classList.add('hidden'));
+
+inspectClose.addEventListener('click', () => {
+  inspectModal.classList.add('hidden');
+  activeInspectTarget = null;
+});
+
+inspectModal.addEventListener('click', (e) => {
+  if (e.target === inspectModal) {
+    inspectModal.classList.add('hidden');
+    activeInspectTarget = null;
+  }
+});
+
 replayBtn.addEventListener('click', () => {
   unlockAudio();
   resetToIntro();
 });
 
+audioUnlockChip.addEventListener('click', unlockAudio);
+window.addEventListener('pointerdown', unlockAudio, { once: true });
+
+// Audio Edge Trigger Helper
 function checkCrossed(prev: number, curr: number, target: number): 'forward' | 'backward' | null {
   if (prev < target && curr >= target) return 'forward';
   if (prev > target && curr <= target) return 'backward';
   return null;
 }
 
-function triggerTimelineAudio(
-  prev: number,
-  curr: number,
-  propped: boolean,
-  replaced: boolean
-): void {
-  if (prev === curr) return;
+function triggerTimelineAudio(prev: number, curr: number, solved: boolean): void {
+  if (prev === curr || solved) return;
 
-  if (!propped) {
-    const slamCross = checkCrossed(prev, curr, T_DOOR_SLAM);
-    if (slamCross) audio.playTimelineSound('doorSlam', slamCross === 'backward', 0.85);
+  const slamCross = checkCrossed(prev, curr, T_DOOR_SLAM);
+  if (slamCross) audio.playTimelineSound('doorSlam', slamCross === 'backward', 0.85);
+
+  const sparkCross = checkCrossed(prev, curr, T_FUSE_SPARK);
+  if (sparkCross) audio.playTimelineSound('fuseSpark', sparkCross === 'backward', 0.78);
+
+  if (prev < T_LAMP_FLICKER_START && curr >= T_LAMP_FLICKER_START) {
+    audio.playTimelineSound('lampFlicker', false, 0.72);
+  } else if (prev > T_LAMP_BLOW && curr <= T_LAMP_BLOW) {
+    audio.playTimelineSound('lampFlicker', true, 0.72);
   }
 
-  if (!replaced) {
-    if (prev < T_LAMP_FLICKER_START && curr >= T_LAMP_FLICKER_START) {
-      audio.playTimelineSound('lampFlicker', false, 0.72);
-    } else if (prev > T_LAMP_BLOW && curr <= T_LAMP_BLOW) {
-      audio.playTimelineSound('lampFlicker', true, 0.72);
-    }
-
-    const shotCross = checkCrossed(prev, curr, T_SHOT);
-    if (shotCross) audio.playTimelineSound('gunshot', shotCross === 'backward', 0.9);
-  }
+  const shotCross = checkCrossed(prev, curr, T_SHOT);
+  if (shotCross) audio.playTimelineSound('gunshot', shotCross === 'backward', 0.9);
 }
 
 // Main Loop
@@ -222,64 +333,81 @@ function frame(now: number): void {
   lastTime = now;
 
   prevTimelineT = timelineT;
-  let rainScale = 1;
   let showDetective = true;
   let isRewinding = false;
   let isPaused = false;
 
+  if (mode === 'PROLOGUE') {
+    prologue.update();
+    audio.setTransportState(false, true);
+    return;
+  }
+
   if (mode === 'INTRO') {
     showDetective = false;
-    timelineT += dt * 1.15;
+    timelineT += dt * 0.92;
     cameraModeBlend = 0;
     cctvMix = 1;
     rewindMix = 0;
     corruptAmount = 0;
     tapeTransport.textContent = '▶ CCTV';
     audio.setTransportState(false, false);
-    triggerTimelineAudio(prevTimelineT, timelineT, false, false);
+    triggerTimelineAudio(prevTimelineT, timelineT, false);
 
-    if (timelineT >= 13.0) {
-      timelineT = 13.0;
+    if (timelineT >= 13.5) {
+      timelineT = 13.5;
       mode = 'ENTRY_TRANSITION';
       stateTimer = 0;
-      playerX = ENTRY_X;
-      playerFacing = -1;
+      entrySwapped = false;
+      void pixelTear.play({ duration: 0.75, hold: 0.14, out: 0.4 });
     }
   } else if (mode === 'ENTRY_TRANSITION') {
     stateTimer += dt;
-    const alpha = clamp(stateTimer / 1.15, 0, 1);
-    const smooth = alpha * alpha * (3 - 2 * alpha);
-    cameraModeBlend = smooth;
-    cctvMix = 1 - smooth;
-    timelineT = 13.0;
-    tapeTransport.textContent = '❚❚ PAUSED';
+    tapeTransport.textContent = '❚❚ RESET';
     audio.setTransportState(false, true);
 
-    if (alpha >= 1) {
+    if (!entrySwapped && stateTimer >= 0.48) {
+      entrySwapped = true;
+      resetPlayAtLeftExtreme();
+    }
+    showDetective = entrySwapped;
+
+    if (stateTimer >= 1.05) {
       mode = 'PLAY';
       cameraModeBlend = 1;
       cctvMix = 0;
     }
   } else if (mode === 'PLAY') {
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const walkSpeed = 5.1;
+    const walkSpeed = keys.shift ? 2.6 : 1.45;
 
-    if (moveDir !== 0 && bulbModal.classList.contains('hidden')) {
+    if (moveDir !== 0 && inspectModal.classList.contains('hidden')) {
       playerX = clamp(playerX + moveDir * walkSpeed * dt, WORLD_MIN_X + 0.5, WORLD_MAX_X - 0.5);
       playerFacing = moveDir;
-      playerWalkCycle += dt * 9.5;
-      playerStride = lerp(playerStride, 1, dt * 14);
+      playerWalkCycle += moveDir * dt * (keys.shift ? 7.2 : 5.4);
+      playerStride = lerp(playerStride, keys.shift ? 2.0 : 1.0, dt * 14);
       timelineT = positionToTime(playerX);
       isRewinding = moveDir < 0;
-      rainScale = isRewinding ? -1.15 : 1;
     } else {
       isPaused = true;
       playerStride = lerp(playerStride, 0, dt * 12);
-      rainScale = 0.12;
     }
 
-    if (!bulbModal.classList.contains('hidden') && Math.abs(playerX - LAMP_X) > 2.3) {
-      bulbModal.classList.add('hidden');
+    // Rewinding past T_LAMP_BLOW after solving the fuse maze restores the lamp!
+    if (fuseFixed && timelineT <= T_LAMP_BLOW) {
+      lampRestored = true;
+    }
+
+    if (!inspectModal.classList.contains('hidden')) {
+      detectiveAction = 'crouch_inspect';
+      const anchorX = activeInspectTarget === 'fuse_box' ? FUSE_X : LAMP_X;
+      if (Math.abs(playerX - anchorX) > 2.3) {
+        inspectModal.classList.add('hidden');
+        activeInspectTarget = null;
+        detectiveAction = 'none';
+      }
+    } else if (detectiveAction === 'crouch_inspect') {
+      detectiveAction = 'none';
     }
 
     const rewindStep = dt / 0.2;
@@ -288,7 +416,7 @@ function frame(now: number): void {
       : Math.max(0, rewindMix - rewindStep);
 
     audio.setTransportState(isRewinding, isPaused);
-    triggerTimelineAudio(prevTimelineT, timelineT, doorProppedOpen, bulbReplaced);
+    triggerTimelineAudio(prevTimelineT, timelineT, lampRestored);
 
     if (isRewinding) {
       tapeTransport.textContent = '◄◄ REWIND';
@@ -302,7 +430,7 @@ function frame(now: number): void {
     }
 
     if (playerX >= 26.4) {
-      if (bulbReplaced) {
+      if (lampRestored) {
         mode = 'ENDING_TRANSITION';
         stateTimer = 0;
         activePrompt = null;
@@ -313,8 +441,14 @@ function frame(now: number): void {
         failReplayedThisVisit = true;
         mode = 'REPLAY_FAIL';
         stateTimer = 0;
-        timelineT = 11.7;
-        prevTimelineT = 11.7;
+        timelineT = 11.1;
+        prevTimelineT = 11.1;
+        const cueSpan = replayCue.querySelector('span');
+        if (cueSpan) {
+          cueSpan.textContent = fuseFixed
+            ? 'FUSE FIXED TOO LATE — MOVE LEFT TO REWIND BEFORE BLACKOUT'
+            : 'TAPE END // LAMP WENT OUT — MOVE LEFT TO REWIND';
+        }
         replayCue.classList.remove('hidden');
       }
     } else {
@@ -333,7 +467,7 @@ function frame(now: number): void {
       prevTimelineT = timelineT;
     } else {
       timelineT = Math.min(positionToTime(playerX), timelineT + dt * 1.45);
-      triggerTimelineAudio(prevTimelineT, timelineT, doorProppedOpen, false);
+      triggerTimelineAudio(prevTimelineT, timelineT, false);
       tapeTransport.textContent = '▶ REPLAY';
       if (timelineT >= positionToTime(playerX) - 0.02) {
         mode = 'PLAY';
@@ -341,7 +475,8 @@ function frame(now: number): void {
     }
   } else if (mode === 'CORRUPT') {
     stateTimer += dt;
-    rainScale = 0;
+    detectiveAction = 'punch';
+    detectiveActionTimer = stateTimer;
     rewindMix = 0;
     tapeTransport.textContent = '!! ERROR';
     corruptOverlay.classList.remove('hidden');
@@ -353,24 +488,16 @@ function frame(now: number): void {
       corruptAmount = lerp(0.2, 0.95, stateTimer / 0.25);
       corruptFlashFrame.classList.add('hidden');
       corruptMessage.classList.add('hidden');
-    } else if (stateTimer < 0.42) {
+    } else if (stateTimer < 0.45) {
       corruptAmount = 0.15;
       corruptFlashFrame.classList.remove('hidden');
       corruptMessage.classList.add('hidden');
-    } else if (stateTimer < 2.35) {
+    } else if (stateTimer < 2.15) {
       corruptAmount = 0.72;
       corruptFlashFrame.classList.add('hidden');
       corruptMessage.classList.remove('hidden');
     } else {
-      corruptAmount = 0;
-      punchLunge = 0;
-      corruptOverlay.classList.add('hidden');
-      corruptFlashFrame.classList.add('hidden');
-      corruptMessage.classList.add('hidden');
-      playerX = ENTRY_X;
-      playerFacing = -1;
-      timelineT = positionToTime(playerX);
-      prevTimelineT = timelineT;
+      resetPlayAtLeftExtreme();
       mode = 'PLAY';
     }
   } else if (mode === 'ENDING_TRANSITION') {
@@ -387,8 +514,8 @@ function frame(now: number): void {
 
     if (alpha >= 1) {
       mode = 'ENDING';
-      timelineT = 4.5;
-      prevTimelineT = 4.5;
+      timelineT = 3.8;
+      prevTimelineT = 3.8;
       stateTimer = 0;
     }
   } else if (mode === 'ENDING') {
@@ -408,13 +535,17 @@ function frame(now: number): void {
     showDetective = false;
     cameraModeBlend = 0;
     cctvMix = 1;
-    rainScale = 0.4;
     tapeTransport.textContent = '❚❚ END';
   }
 
-  const snapshot = evaluateTimeline(timelineT, doorProppedOpen, bulbReplaced);
+  const snapshot = evaluateTimeline(timelineT, fuseFixed, lampRestored);
 
-  scene.updateRain(dt, rainScale);
+  const rawDeltaT = timelineT - prevTimelineT;
+  const targetRainScale =
+    Math.abs(rawDeltaT) > 0.45 ? 0 : clamp(rawDeltaT / Math.max(dt * 1.35, 0.001), -1.6, 1.6);
+  rainScale = lerp(rainScale, targetRainScale, Math.min(1, dt * 14));
+
+  scene.updateRain(timelineT, rainScale);
   scene.applySnapshot(
     snapshot,
     playerX,
@@ -423,11 +554,13 @@ function frame(now: number): void {
     playerFacing,
     showDetective,
     punchLunge,
-    hasSpareBulb
+    now / 1000,
+    detectiveAction,
+    detectiveActionTimer
   );
 
   const shotShake =
-    !snapshot.bulbReplaced && timelineT >= T_SHOT && timelineT <= T_SHOT + 0.25
+    !snapshot.lampRestored && timelineT >= T_SHOT && timelineT <= T_SHOT + 0.25
       ? 1 - (timelineT - T_SHOT) / 0.25
       : 0;
   const totalShake = Math.max(snapshot.doorShake * 0.65, shotShake * 1.1);
@@ -437,8 +570,8 @@ function frame(now: number): void {
   tapeTimestamp.textContent = ts;
   rewindTimestamp.textContent = ts;
 
-  if (mode === 'PLAY' && bulbModal.classList.contains('hidden')) {
-    activePrompt = findNearestPrompt(playerX, snapshot, hasSpareBulb);
+  if (mode === 'PLAY' && inspectModal.classList.contains('hidden')) {
+    activePrompt = findNearestPrompt(playerX, snapshot);
     if (activePrompt) {
       const screenPos = scene.projectToScreen(
         activePrompt.worldX,
